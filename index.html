@@ -83,7 +83,7 @@
   <div id="altitud" hidden><canvas id="altimetro" aria-hidden="true"></canvas></div>
   <button id="leyenda" aria-label="Leyenda de aludes. Abre las opciones" hidden>
     <span id="ley-pend"><small>Pendiente</small><i>&gt;45°</i><i>40–45</i><i>35–40</i><i>30–35</i><b id="pend-aqui"></b></span>
-    <span id="ley-alud"><small>Zonas</small><i></i><b id="alud-aqui"></b></span>
+    <span id="ley-alud"><small>Peligro</small><span id="ley-grados"></span><b id="alud-aqui"></b></span>
   </button>
   <div id="mira" hidden></div>
   <footer>
@@ -168,10 +168,12 @@
   <h3 id="sec-aludes">Terreno de aludes</h3>
   <div class="dos">
     <label class="linea"><span>Pendiente</span><input type="checkbox" id="o-pendiente"></label>
-    <label class="linea"><span>Zonas oficiales</span><input type="checkbox" id="o-aludes"></label>
+    <label class="linea"><span>Zonas y peligro</span><input type="checkbox" id="o-aludes"></label>
   </div>
   <div id="aludes-datos"></div>
   <p class="nota"><strong>Ninguna capa indica que un sitio sea seguro.</strong> Una zona sin color también puede tener peligro: los aludes llegan a laderas suaves y al fondo de los valles desde arriba.</p>
+  <p class="nota">El color de cada zona es el grado del boletín para su región y su altitud: <span id="escala"></span>. El azul indica que no hay un boletín vigente. El grado describe una región entera, no esa ladera, y en el grado 1 también hay accidentes.</p>
+  <p class="nota">Si el boletín da varios grados por horas, orientaciones o lugares, se aplica el mayor a todas las altitudes.</p>
   <p class="nota">La pendiente se pinta solo hasta 8 km y se calcula con un relieve de 25 m, que suaviza los resaltes: la real puede ser mayor. No tiene en cuenta la nieve, el viento ni la temperatura.</p>
   <p class="nota">Las zonas oficiales son del ICGC, solo cubren Cataluña y se dibujan hasta unos 18 km. En el resto no hay datos, que no es lo mismo que no haber peligro.</p>
   <h3>Boletín de peligro de aludes</h3>

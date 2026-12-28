@@ -2,6 +2,7 @@
 import { RAD, diferencia } from './geo.js';
 import { Mapa } from './mapa.js';
 import { ZOOMS_ALUDES, urlAludes } from './aludes.js';
+import { ALTO, ANCHO, CASILLAS, FILAS, PASO_TABLA, encajePlano, planoRegiones } from './boletin.js';
 import { pal, rgb } from './temas.js';
 import { FLOTANTES, N_AZ, N_SECTORES } from './terreno.js';
 
@@ -15,7 +16,7 @@ void main(){ pend=e; h=q.x; luz=q.y; merc=t; d=length(p.xz); gl_Position=m*vec4(
 const FS = `#version 300 es
 precision highp float;
 in highp float h; in highp float d; in float luz; in highp vec2 merc; in float pend;
-uniform float pendiente, aludes, trama; uniform vec3 tramos[4], cAlud, encaje2[2]; uniform sampler2D t3, t4;
+uniform float pendiente, aludes, trama; uniform vec3 tramos[4], cAlud, encaje2[2]; uniform sampler2D t3, t4, t5, t6; uniform vec4 plano; uniform vec3 niveles[5];
 uniform float paso, grosor, curvas, relieve, alcance, mapa, modo; uniform vec3 encaje[3], curva1, curva2;
 uniform sampler2D t0, t1, t2; out vec4 color;
 float borde(vec2 u){ vec2 b=min(u,1.-u); return smoothstep(0.,.04,min(b.x,b.y)); }
@@ -54,8 +55,16 @@ void main(){
     vec2 e0=step(vec2(0.),v0)*step(v0,vec2(1.)), e1=step(vec2(0.),v1)*step(v1,vec2(1.));
     float z=e0.x*e0.y>.5?texture(t3,v0).a:texture(t4,v1).a*e1.x*e1.y;
     if(z>.5){
-      float r=fract((gl_FragCoord.x+gl_FragCoord.y)/trama), a=(r<.26?.85:.1)*smoothstep(60.,130.,d);
-      c=vec4(cAlud*a,a)+c*(1.-a);
+      // Grado del boletín según la región y la altitud: a más peligro, otro color y rayas más anchas.
+      vec2 v=merc*plano.xy+plano.zw;
+      int g=0;
+      if(all(greaterThan(v,vec2(0.))) && all(lessThan(v,vec2(1.)))){
+        int id=int(texture(t5,v).r*255.+.5);
+        g=int(texelFetch(t6,ivec2(clamp(int(h/${PASO_TABLA}.),0,${CASILLAS - 1}),id),0).r*255.+.5);
+      }
+      vec3 p=g>0?niveles[min(g,5)-1]:cAlud;
+      float r=fract((gl_FragCoord.x+gl_FragCoord.y)/trama), a=(r<.22+.07*float(g)?.85:.1)*smoothstep(60.,130.,d);
+      c=vec4(p*a,a)+c*(1.-a);
     }
   }
   if(curvas>.5 && h>.5){
@@ -89,7 +98,7 @@ export class Dibujo {
     lienzoGL.addEventListener('webglcontextlost', e => e.preventDefault());
     lienzoGL.addEventListener('webglcontextrestored', () => {
       this.prepara();
-      this.mapa.reinicia(); this.aludes.reinicia();
+      this.mapa.reinicia(); this.aludes.reinicia(); this.conPlano = false;
       if (this.malla) this.sube(this.malla);
       this.alRestaurar?.();
     });
@@ -103,9 +112,9 @@ export class Dibujo {
       if (!gl.getShaderParameter(s, gl.COMPILE_STATUS) && !gl.isContextLost()) throw new Error(gl.getShaderInfoLog(s));
     }
     gl.linkProgram(prog); gl.useProgram(prog);
-    this.u = Object.fromEntries(['m', 'paso', 'grosor', 'curvas', 'relieve', 'alcance', 'mapa', 'modo', 'curva1', 'curva2', 'encaje', 'pendiente', 'aludes', 'trama', 'tramos', 'cAlud', 'encaje2', 't0', 't1', 't2', 't3', 't4']
+    this.u = Object.fromEntries(['m', 'paso', 'grosor', 'curvas', 'relieve', 'alcance', 'mapa', 'modo', 'curva1', 'curva2', 'encaje', 'pendiente', 'aludes', 'trama', 'tramos', 'cAlud', 'encaje2', 'plano', 'niveles', 't0', 't1', 't2', 't3', 't4', 't5', 't6']
       .map(n => [n, gl.getUniformLocation(prog, n)]));
-    [0, 1, 2, 3, 4].forEach(i => gl.uniform1i(this.u['t' + i], i));
+    [0, 1, 2, 3, 4, 5, 6].forEach(i => gl.uniform1i(this.u['t' + i], i));
     this.vb = gl.createBuffer(); this.ib = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, this.vb);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.ib);
@@ -115,6 +124,24 @@ export class Dibujo {
     gl.vertexAttribPointer(2, 2, gl.FLOAT, false, FLOTANTES * 4, 20);
     gl.vertexAttribPointer(3, 1, gl.FLOAT, false, FLOTANTES * 4, 28);
     gl.enable(gl.DEPTH_TEST);
+  }
+
+  /** Grados del boletín por región y altitud; el plano de regiones se crea la primera vez. */
+  ponGrados(tabla) {
+    const gl = this.gl, pone = (unidad, w, h, datos) => {
+      gl.activeTexture(gl.TEXTURE0 + unidad);
+      gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+      for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, p, gl.NEAREST);
+      for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, p, gl.CLAMP_TO_EDGE);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, w, h, 0, gl.RED, gl.UNSIGNED_BYTE, datos);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    };
+    if (!this.conPlano) { pone(5, ANCHO, ALTO, planoRegiones()); pone(6, CASILLAS, FILAS, tabla); this.conPlano = true; return; }
+    gl.activeTexture(gl.TEXTURE6);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, CASILLAS, FILAS, gl.RED, gl.UNSIGNED_BYTE, tabla);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
   }
 
   sube(malla) {
@@ -176,6 +203,7 @@ export class Dibujo {
     if (o.aludes) {
       this.aludes.prepara();
       gl.uniform3fv(u.encaje2, this.aludes.encaje(this.malla.lat, this.malla.lon));
+      gl.uniform4fv(u.plano, encajePlano(this.malla.lat, this.malla.lon)); gl.uniform3fv(u.niveles, pal.niveles.flatMap(rgb));
       gl.uniform3fv(u.cAlud, rgb(pal.alud)); gl.uniform1f(u.trama, 10 * this.k);
     }
     if (o.mapa) {

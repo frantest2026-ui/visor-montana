@@ -5,6 +5,8 @@ import { PUNTOS, pintaCinta } from './cinta.js';
 import { Desnivel, pintaAltimetro } from './altimetro.js';
 import { pintaPerfil } from './perfil.js';
 import { boletines, conCartografia, resumenTrack, tramoDe, urlAludes } from './aludes.js';
+import { NOMBRE_GRADO, bandas, gradoArriba, gradoEn, gradoTrack, regionDe, tablaGrados, tramoAltitud, vigente } from './boletin.js';
+import { Boletines } from './boletines.js';
 import { pintadoEn } from './mapa.js';
 import { Repeticion } from './meteo.js';
 import { TEMAS, pal, ponPaleta } from './temas.js';
@@ -471,11 +473,50 @@ function colocaAltitud() {
 // ---------- Aludes ----------
 let zonaAlud = null, consulta = 0;   // 'dentro', 'fuera', 'sin datos', 'fallo' o null mientras se consulta
 const avisoAlud = new Repeticion();
+let boletin = null;                  // región donde estás y su boletín vigente, si lo hay
+let tablaAnterior = '', tBoletin = 0;
+const oficiales = new Boletines(() => { cambiaBoletin(); pintaAludes(); });
+
+/** Aplica al dibujo los grados vigentes. También caducan solos. */
+function cambiaBoletin(fuerza) {
+  const m = infoMalla;
+  boletin = null;
+  if (!opciones.aludes || !m) return;
+  const t = tablaGrados(oficiales.lista, Date.now()), c = t.join('');
+  if (fuerza || c !== tablaAnterior) { tablaAnterior = c; dibujo.ponGrados(t); pide(); }
+  const r = regionDe(m.lat, m.lon);
+  if (r) boletin = { ...r, ...vigente(oficiales.lista, r.id, Date.now()) };
+}
+const hora = t => new Date(t).toLocaleString('es-ES', { weekday: 'long', hour: 'numeric', minute: '2-digit' });
+const grado = g => `${g}, ${NOMBRE_GRADO[g]}`;
+
+/** Frases del panel sobre el boletín de la región donde estás. */
+function textoBoletin() {
+  const m = infoMalla, { nombre, id, b, motivo, de } = boletin || {};
+  if (!boletin) return ['Para esta zona el visor no puede leer ningún boletín: conviene consultar los enlaces.'];
+  const l = [];
+  if (!b) {
+    l.push(`${nombre}: ` + (motivo === 'futuro' ? `el boletín publicado empieza a valer el ${hora(de.desde)}. Ahora no hay ninguno vigente.`
+      : motivo === 'caducado' ? `el último boletín caducó el ${new Date(de.hasta).toLocaleDateString('es-ES', { day: 'numeric', month: 'long' })} y no se aplica.`
+        : 'no hay un boletín disponible.'));
+  } else {
+    const g = gradoEn(b, m.suelo), sobre = gradoArriba(b, m.suelo);
+    l.push(`${nombre}${boletin.borde ? ', la región más cercana' : ''} (boletín: ${b.fuente}). ${g ? `A tu altitud, ${metros(m.suelo)}: peligro ${grado(g)}.${sobre ? ` Más arriba sube a ${grado(sobre)}, y un alud puede llegar desde allí.` : ''}` : 'El boletín no da un grado para tu altitud.'}`);
+    if (b.texto) l.push(`El boletín dice: «${b.texto}»`);
+    else l.push('Peligro ' + bandas(b).map(x => x.g ? `${grado(x.g)}, ${tramoAltitud(x)}` : `sin grado ${tramoAltitud(x)}`).join('; ') + '.');
+    if (b.problemas.length) l.push('Problemas: ' + b.problemas.map(p => p.tipo + (p.bosque ? ' (según el límite del bosque)' : p.min || p.max < 9999 ? ` ${tramoAltitud(p)}` : '')
+      + (p.orientaciones?.length ? p.orientaciones.length === 8 ? ', en todas las orientaciones' : `, en ${p.orientaciones.join(', ')}` : '')).join('; ') + '.');
+    l.push(`Válido hasta el ${hora(b.hasta - 1000)}.`);
+  }
+  if (oficiales.falla(id)) l.push('No se han podido actualizar los boletines: puede haber uno más reciente.');
+  return l;
+}
 
 /** Capa oficial alrededor del último punto, y si ese punto está dentro de una zona. */
 async function cambiaAludes() {
   const m = infoMalla, n = ++consulta;
   zonaAlud = null;
+  cambiaBoletin();
   if (opciones.aludes && m) {
     dibujo.aludes.centra(m.lat, m.lon);
     if (!conCartografia(m.lat, m.lon)) zonaAlud = 'sin datos';
@@ -484,12 +525,19 @@ async function cambiaAludes() {
       const r = u ? await pintadoEn(u, x % 1, y % 1).then(v => v ? 'dentro' : 'fuera', () => 'fallo') : 'fuera';
       if (n !== consulta) return;
       zonaAlud = r;
-      if (r === 'dentro' && modo === 'camara' && avisoAlud.toca(1, 3600000, Date.now())) {
-        meteo.avisa('alud', 'Estás en una zona de aludes cartografiada por el ICGC. El peligro de hoy depende de la nieve: conviene consultar el boletín.', false);
-      }
     }
   }
   pintaAludes();
+}
+
+/** Aviso al entrar en una zona cartografiada, una vez por hora o si sube el grado. */
+function avisaAludes() {
+  if (zonaAlud !== 'dentro' || modo !== 'camara' || !opciones.aludes) return;
+  const g = gradoEn(boletin?.b, infoMalla.suelo), sobre = gradoArriba(boletin?.b, infoMalla.suelo);
+  if (!avisoAlud.toca(sobre || g || 1, 3600000, Date.now())) return;
+  meteo.avisa('alud', 'Estás en una zona de aludes cartografiada por el ICGC. ' + (g
+    ? `Boletín vigente (${boletin.b.fuente}): peligro ${grado(g)}, a tu altitud${sobre ? `, y ${grado(sobre)}, más arriba` : ''}. Conviene leerlo completo.`
+    : 'No hay un boletín vigente que aplicar: conviene consultarlo.'), Math.max(g, sobre) >= 3);
 }
 
 function pintaAludes() {
@@ -497,12 +545,25 @@ function pintaAludes() {
   $('leyenda').hidden = !m || ajustando || !(p || a);
   $('ley-pend').hidden = !p; $('ley-alud').hidden = !a;
   [...$('ley-pend').querySelectorAll('i')].forEach((e, i) => e.style.setProperty('--c', pal.pend[3 - i]));
-  $('ley-alud').querySelector('i').style.setProperty('--c', pal.alud);
+  const filas = boletin?.b ? bandas(boletin.b).map(x => ({ c: x.g ? pal.niveles[x.g - 1] : pal.alud, r: 1.5 + 0.7 * x.g,
+    t: `${x.g || '?'}${x.min ? ' >' + x.min : x.max < 9999 ? ' <' + x.max : ' aquí'}` })) : [{ c: pal.alud, r: 2, t: 'sin grado' }];
+  $('ley-grados').replaceChildren(...filas.map(({ c, r, t }) => {
+    const e = Object.assign(document.createElement('i'), { textContent: t });
+    e.style.setProperty('--c', c); e.style.setProperty('--r', r + 'px');
+    return e;
+  }));
+  $('escala').replaceChildren(...pal.niveles.flatMap((c, i) => {
+    const e = Object.assign(document.createElement('b'), { textContent: `${i + 1} ${NOMBRE_GRADO[i + 1]}` });
+    e.style.setProperty('--c', c);
+    return i ? [', ', e] : [e];
+  }));
   const g = p && m?.pendAqui >= 0 ? Math.round(m.pendAqui) : null;
   $('pend-aqui').textContent = g === null ? '' : `aquí ${g}°`;
   $('pend-aqui').style.color = g !== null && tramoDe(g) >= 0 ? 'var(--mal)' : '';
-  $('alud-aqui').textContent = { dentro: 'ICGC\ndentro', fuera: 'ICGC', 'sin datos': 'aquí\nsin datos', fallo: 'sin\nrespuesta' }[zonaAlud] || '···';
-  $('alud-aqui').style.color = zonaAlud === 'fuera' ? '' : 'var(--mal)';
+  const zona = { dentro: 'estás en\nuna zona', fuera: '', 'sin datos': 'zonas:\nsin datos', fallo: 'zonas: sin\nrespuesta' }[zonaAlud] ?? '···';
+  $('alud-aqui').textContent = zona;
+  $('alud-aqui').style.color = 'var(--mal)';
+  if (a && m) l.push(...textoBoletin());
   if (g !== null) l.push(`Pendiente donde estás: unos ${g}°${m.oficial ? '' : ', con el relieve menos preciso'}.`);
   if (p && track && pendTrack) {
     const r = resumenTrack(pendTrack);
@@ -514,9 +575,15 @@ function pintaAludes() {
     'sin datos': 'Aquí no hay cartografía oficial disponible: sin datos.',
     fallo: 'El ICGC no ha respondido: por ahora, sin datos.',
   }[zonaAlud] || 'Consultando la cartografía oficial…');
+  if (a && track?.alturas && m) {
+    const r = gradoTrack(oficiales.lista, track.puntos, track.alturas, track.dist, Date.now());
+    if (r.g) l.push(`Track: el grado mayor por regiones y altitudes es ${grado(r.g)}, en ${distancia(r.metros)} del recorrido${r.sin > 50 ? `; ${distancia(r.sin)} sin boletín vigente` : ''}.`);
+    else l.push('Track: sin boletín vigente que aplicar.');
+  }
   if (a && dibujo?.aludes.fallos) l.push('Faltan partes de la capa oficial: puede haber zonas que no aparezcan.');
   $('aludes-datos').replaceChildren(...l.map(t => Object.assign(document.createElement('p'), { textContent: t })));
   if (!$('leyenda').hidden) colocaAltitud();
+  avisaAludes();
   $('boletines').replaceChildren(...(m ? boletines(m.lat, m.lon) : boletines(0, 0)).map(b =>
     Object.assign(document.createElement('a'), { className: 'boton', href: b.u, target: '_blank', rel: 'noopener', textContent: b.n })));
 }
@@ -539,6 +606,8 @@ function cuadro(t) {
     tTexto = t; vigilaReposo(t);
     const l = (modo === 'camara' && gps) || observador;
     if (l) meteo.vigila(l);
+    if (opciones.aludes) oficiales.vigila();
+    if (opciones.aludes && t - tBoletin > 60000) { tBoletin = t; cambiaBoletin(); pintaAludes(); }
     estado();
   }
   if (reposo || !(pendiente || movido)) return;
@@ -593,7 +662,7 @@ function estado() {
   const b = base();
   ponRumbo(b, false);
   const ign = [infoMalla?.oficial && 'MDT25', opciones.mapa && 'MTN', (opciones.cumbres || opciones.collados || opciones.aguas) && 'NGBE', opciones.aguas && 'IGR Hidrografía'].filter(Boolean);
-  pon('fuente', `${opciones.aludes ? 'Aludes: ICGC CC BY 4.0 · ' : ''}${ign.length ? ign.join(', ') + ' CC BY 4.0 ign.es · ' : ''}${RESERVA}`);
+  pon('fuente', `${opciones.aludes ? `Aludes: ICGC CC BY 4.0${boletin?.b && boletin.b.fuente !== 'ICGC' ? `, boletín ${boletin.b.fuente}` : ''} · ` : ''}${ign.length ? ign.join(', ') + ' CC BY 4.0 ign.es · ' : ''}${RESERVA}`);
   const alt = infoMalla ? metros(infoMalla.suelo) : '';
   let aviso = '', grave = false;
   const sinRed = navigator.onLine === false;
@@ -868,8 +937,9 @@ addEventListener('resize', () => { if (dibujo) { dibujo.mide(); pintaRuta(); pid
 
 try {
   dibujo = new Dibujo($('gl'), $('rotulos'));
+  oficiales.vigila(); // así queda guardado el último, por si después no hay cobertura
   dibujo.alCambiar = pide;
-  dibujo.alRestaurar = () => { cambiaAludes(); if (opciones.mapa && dibujo.malla) dibujo.mapa.centra(dibujo.malla.lat, dibujo.malla.lon); pide(); };
+  dibujo.alRestaurar = () => { cambiaBoletin(true); cambiaAludes(); if (opciones.mapa && dibujo.malla) dibujo.mapa.centra(dibujo.malla.lat, dibujo.malla.lon); pide(); };
   dibujo.mide();
   preparaPanel();
   meteo = preparaTiempo({ opciones, guarda, suena, cambia: () => { estado(); meteo.pintaPanel(); pide(); } });

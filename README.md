@@ -24,6 +24,7 @@ La guía del proyecto y sus fases están en [CLAUDE.md](CLAUDE.md). Están escri
 - `js/altimetro.js`: regla de altitud y desnivel andado. La siguiente cota (altos y bajos separados al menos 30 m) la calcula `js/track.js`.
 - `js/meteo.js`: cálculos del tiempo (UV, previsión, lectura del radar, movimiento de la lluvia y cuándo repetir avisos). `js/tiempo.js` descarga y `js/panelmeteo.js` redacta y muestra.
 - `js/aludes.js`: tramos de pendiente, cobertura de la cartografía oficial y boletines. La pendiente se calcula en `js/terreno.js` sobre 50 m.
+- `js/boletin.js`, `js/boletines.js`: grado de peligro por región y altitud, y su descarga. `js/regiones.js` se genera con `herramientas/regiones.py` a partir de [eaws-regions](https://gitlab.com/eaws/eaws-regions) (CC0).
 - `js/zonas.js`: qué necesita cada zona y su descarga. Cada zona es una caché `zona-…` del navegador. `js/almacen.js` busca primero en lo guardado y después en la red.
 - `sw.js`: guarda la propia web para abrirla sin red.
 - `js/mapa.js`: mapa del IGN como textura, en tres niveles de detalle: hasta unos 2,5, 10 y 40 km.
@@ -40,9 +41,11 @@ La guía del proyecto y sus fases están en [CLAUDE.md](CLAUDE.md). Están escri
 | IGN, nombres (WFS NGBE) | No permite lecturas desde el navegador: por eso van incluidos en `datos/nombres`. De cada río solo da la desembocadura. |
 | IGN, ríos (WFS de hidrografía) | Permite lecturas desde el navegador. Da nombre y trazado. Se satura a ratos (error 503) y se reintenta. |
 | ICGC, aludes (WMS) | Funciona, con lecturas desde el navegador. Capa `NZ.SnowAvalanche`: solo Cataluña y sin grados de peligro. |
+| Boletines de aludes: Aragón, Aran (CAAML 6) e ICGC (JSON) | Funcionan, con lecturas desde el navegador. Direcciones tomadas de pyAvaCore; no se ha encontrado documentación oficial, así que pueden cambiar. |
 
 ## Límites conocidos
-- Aludes: la pendiente sale de un relieve de 25 m, que suaviza los resaltes, y solo se pinta hasta 8 km. No se calculan zonas de llegada. Fuera de Cataluña no se ha encontrado un servicio oficial de cartografía: se indica «sin datos». El grado de peligro del día no se descarga: hay enlaces a los boletines.
+- Aludes: la pendiente sale de un relieve de 25 m, que suaviza los resaltes, y solo se pinta hasta 8 km. No se calculan zonas de llegada. Fuera de Cataluña no se ha encontrado un servicio oficial de cartografía: se indica «sin datos». Aplicar el grado del boletín a las zonas cartografiadas es una combinación propia, no un producto oficial: el grado describe una región entera.
+- Boletines: se leen los de Aragón, Val d'Aran e ICGC. El ICGC escribe la altitud como texto; si no es una frase inequívoca, el grado mayor se aplica a todas las altitudes. Lo mismo con el límite del bosque y los cambios por horas. Los de AEMET (Navarra, Picos de Europa, Guadarrama) solo se enlazan.
 - Tormentas: se deducen de la lluvia intensa del radar (RainViewer, imágenes cada 10 minutos, alrededor de 1 km por píxel) y de los códigos de tormenta de la previsión (Open-Meteo). No hay detección de rayos. El radar puede no ver la lluvia entre montañas.
 - La llegada supone que la lluvia sigue con el movimiento de la última media hora.
 - Los avisos solo funcionan con la web abierta. Las notificaciones con el móvil bloqueado exigirían un servidor.

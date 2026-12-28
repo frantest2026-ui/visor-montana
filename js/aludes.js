@@ -1,5 +1,5 @@
 // Terreno de aludes. Tres cosas distintas que nunca se mezclan: la pendiente, que se calcula;
-// la cartografía oficial, que solo existe en Cataluña; y el boletín, que se consulta fuera.
+// la cartografía oficial, que solo existe en Cataluña; y el boletín, que se lee aparte (js/boletin.js).
 // Ninguna permite decir que un sitio es seguro.
 import { distanciaRumbo } from './geo.js';
 
@@ -44,8 +44,8 @@ export function urlAludes(z, x, y) {
 }
 
 const AEMET = { n: 'AEMET', u: 'https://www.aemet.es/es/eltiempo/prediccion/montana/boletin_peligro_aludes' };
-const ICGC = { n: 'ICGC, Cataluña', u: 'https://www.icgc.cat/en/Citizens/Explore-Catalonia/Avalanches/Avalanche-Danger-Bulletin-BPA' };
-const ARAN = { n: 'Val d’Aran', u: 'https://lauegi.conselharan.org/' };
+const ICGC = { n: 'ICGC, Cataluña', u: 'https://bpa.icgc.cat/' };
+const ARAN = { n: 'Val d’Aran', u: 'https://lauegi.report/es' };
 const ARAGON = { n: 'Aragón', u: 'https://aludes.aragon.es/' };
 /** Boletines de peligro de aludes, primero el de la zona. */
 export function boletines(lat, lon) {
