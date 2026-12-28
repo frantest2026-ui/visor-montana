@@ -57,6 +57,7 @@ export class Dibujo {
     if (!this.gl) throw new Error('Este navegador no ofrece WebGL 2');
     this.malla = null;
     this.nombres = [];
+    this.track = null; // {linea, senales}
     this.mapa = new Mapa(this.gl, () => this.alCambiar?.());
     this.prepara();
     // Si el sistema libera la memoria gráfica en segundo plano, se rehace al volver.
@@ -107,8 +108,10 @@ export class Dibujo {
       ...e, peso: 0.3 * e.peso,
       conNombre: cumbres.some(c => Math.abs(diferencia(c.az, e.az)) < 1.2 && Math.abs(c.d - e.d) < 0.12 * e.d + 100),
     });
-    this.rotulos = [...this.nombres, ...altos].sort((x, y) => y.peso - x.peso || x.d - y.d);
+    this.rotulos = [...(this.track?.senales || []), ...this.nombres, ...altos].sort((x, y) => y.peso - x.peso || x.d - y.d);
   }
+
+  ponTrack(track) { this.track = track; this.ordena(); }
 
   mide() {
     const k = Math.min(2, window.devicePixelRatio || 1), w = innerWidth, h = innerHeight;
@@ -162,6 +165,7 @@ export class Dibujo {
       return [w / 2 + f * (x * R[0] + y * R[1] + z * R[2]) / p, h / 2 - f * (x * U[0] + y * U[1] + z * U[2]) / p];
     };
     if (o.crestas) this.pintaCrestas(proy, rumbo, margen);
+    if (o.track && this.track) this.pintaTrack(b, f, o.avance);
     this.pintaRotulos(proy, o);
   }
 
@@ -182,6 +186,40 @@ export class Dibujo {
     const traza = (v, col, an) => { g.strokeStyle = col; g.lineWidth = an; g.stroke(v); };
     traza(dentro, 'rgba(0,0,0,.35)', 2.6); traza(dentro, 'rgba(255,255,255,.85)', 1.1);
     traza(cielo, 'rgba(0,0,0,.45)', 4.2); traza(cielo, '#ff5a7a', 2.2);
+  }
+
+  /** Continuo donde se ve, a trazos donde lo tapa el terreno, y apagado lo ya recorrido. */
+  pintaTrack({ right: R, up: U, fwd: F }, f, avance) {
+    const l = this.track.linea, g = this.ctx, w = this.w / 2, h = this.h / 2, CERCA = 1.5;
+    const t = { ve: new Path2D(), tapa: new Path2D(), hecho: new Path2D() };
+    // Recorta el tramo que queda detrás de la cámara.
+    const corta = (a, b) => {
+      const k = (CERCA - a[2]) / (b[2] - a[2]);
+      return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, CERCA];
+    };
+    const px = q => [w + f * q[0] / q[2], h - f * q[1] / q[2]];
+    let antes = null, abierto = null, fin = null;
+    for (let i = 0; i < l.length; i += 6) {
+      const x = l[i], y = l[i + 1], z = l[i + 2];
+      const c = [x * R[0] + y * R[1] + z * R[2], x * U[0] + y * U[1] + z * U[2], x * F[0] + y * F[1] + z * F[2]];
+      if (antes && !l[i + 5] && (antes[2] > CERCA || c[2] > CERCA)) {
+        const pa = px(antes[2] < CERCA ? corta(antes, c) : antes), pb = px(c[2] < CERCA ? corta(c, antes) : c);
+        const tipo = !l[i + 4] ? 'tapa' : avance !== null && l[i + 3] <= avance ? 'hecho' : 've';
+        if (Math.max(...pa.map(Math.abs), ...pb.map(Math.abs)) < 20000) {
+          if (abierto !== tipo || !fin || Math.abs(fin[0] - pa[0]) + Math.abs(fin[1] - pa[1]) > 0.5) t[tipo].moveTo(...pa);
+          t[tipo].lineTo(...pb);
+          abierto = tipo; fin = pb;
+        } else fin = null;
+      }
+      antes = c;
+    }
+    g.lineCap = g.lineJoin = 'round';
+    const traza = (v, col, an) => { g.strokeStyle = col; g.lineWidth = an; g.stroke(v); };
+    g.setLineDash([2, 7]);
+    traza(t.tapa, 'rgba(0,0,0,.5)', 4); traza(t.tapa, '#e2b3ff', 2.2);
+    g.setLineDash([]);
+    traza(t.hecho, 'rgba(0,0,0,.45)', 5); traza(t.hecho, '#b9b3c4', 2.6);
+    traza(t.ve, 'rgba(0,0,0,.6)', 7); traza(t.ve, '#c04dff', 4.2);
   }
 
   pintaRotulos(proy, o) {
@@ -216,8 +254,8 @@ export class Dibujo {
         continue;
       }
       // Cumbres, collados y altos sin nombre: rótulo encima, con una guía hasta el punto.
-      const nombre = e.n ? recorta(e.n) : this.altura(e), color = tipo === 'paso' ? '#9ff0c0' : '#fff';
-      const detalle = e.n ? `${this.altura(e)} · ${distancia(e.d)}` : distancia(e.d);
+      const nombre = e.n ? recorta(e.n) : this.altura(e), color = tipo === 'paso' ? '#9ff0c0' : tipo === 'hito' ? '#e2b3ff' : '#fff';
+      const detalle = e.tapado ? `tapado · ${distancia(e.d)}` : e.n ? `${this.altura(e)} · ${distancia(e.d)}` : distancia(e.d);
       const f1 = `600 ${tipo === 'paso' ? 12 : 13}px system-ui`, f2 = '11px system-ui';
       g.font = f1; const a1 = g.measureText(nombre).width;
       g.font = f2; const ancho = Math.max(a1, g.measureText(detalle).width) + 12;
@@ -245,7 +283,7 @@ export class Dibujo {
   }
 }
 
-const CAPA = { cumbre: 'cumbres', paso: 'collados', agua: 'aguas', rio: 'aguas' };
+const CAPA = { cumbre: 'cumbres', paso: 'collados', agua: 'aguas', rio: 'aguas', hito: 'track' };
 const recorta = t => t.length > 28 ? t.slice(0, 27) + '…' : t;
 export const miles = n => String(Math.round(n)).replace(/\B(?=(\d{3})+$)/g, '.');
 export const metros = n => miles(n) + ' m';

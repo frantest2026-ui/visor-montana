@@ -23,6 +23,14 @@
     <p>Dibuja sobre el paisaje el relieve, el mapa y los nombres de las cumbres, collados y ríos que tienes delante.</p>
     <button id="abrir" class="principal">Abrir la cámara</button>
     <p class="nota">Pedirá permiso para el movimiento, la cámara y la ubicación. La imagen no sale del móvil. Para descargar el relieve se consulta al IGN y a un servidor de Amazon, que reciben la zona aproximada.</p>
+    <h2>Tu track</h2>
+    <p id="track-resumen" class="nota">Un archivo GPX, para verlo sobre el terreno y seguirlo. Se queda en tu móvil: no se envía a ningún sitio.</p>
+    <div class="fila">
+      <label class="boton" for="archivo">Elegir GPX</label><input id="archivo" type="file" class="oculto">
+      <button id="track-invierte" hidden>Invertir</button>
+      <button id="track-quita" hidden>Quitar</button>
+    </div>
+    <p id="track-fallo" class="fallo" role="alert"></p>
     <h2>Ver una demostración, sin cámara</h2>
     <div class="fila">
       <select id="lugar" aria-label="Lugar de la demostración"></select>
@@ -49,6 +57,11 @@
   </header>
   <div id="mira" hidden></div>
   <footer>
+    <div id="ruta" hidden>
+      <p id="ruta-texto"></p>
+      <canvas id="ruta-perfil" aria-hidden="true"></canvas>
+      <input id="ruta-avance" type="range" min="0" max="1000" value="0" aria-label="Posición simulada en el track" hidden>
+    </div>
     <p id="ayuda" hidden></p>
     <nav>
       <button id="ajustar" aria-pressed="false">Ajustar</button>
@@ -63,6 +76,7 @@
 
 <section id="panel" hidden aria-label="Capas y opciones">
   <div class="cabecera"><h2>Capas y opciones</h2><button id="cerrar">Cerrar</button></div>
+  <label class="linea" id="fila-track" hidden><span>Track</span><input type="checkbox" id="o-track"></label>
   <label class="linea"><span>Mapa del IGN</span><input type="checkbox" id="o-mapa"></label>
   <label class="barra"><span>Opacidad del mapa <output id="v-mapa"></output></span>
     <input type="range" id="o-mapa-op" min="10" max="100" step="5"></label>

@@ -12,8 +12,11 @@ body.demo { background: linear-gradient(#6d9cc4, #c9dbe6 60%); }
 body.demo #video { display: none; }
 
 button, select, input { font: inherit; color: inherit; }
-button, select, #coordenadas { min-height: 44px; padding: 8px 16px; border: 1px solid rgba(255, 255, 255, .28); border-radius: 10px; background: var(--panel); }
-button { font-weight: 600; cursor: pointer; }
+button, select, .boton, #coordenadas { min-height: 44px; padding: 8px 16px; border: 1px solid rgba(255, 255, 255, .28); border-radius: 10px; background: var(--panel); }
+button, .boton { font-weight: 600; cursor: pointer; }
+.boton { display: grid; place-items: center; }
+.oculto { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.oculto:focus-visible + *, .boton:has(+ .oculto:focus-visible) { outline: 3px solid #fff; outline-offset: 2px; }
 nav button { padding: 8px 13px; }
 button.principal, button[aria-pressed="true"] { background: var(--acento); color: #1d1a08; border-color: transparent; }
 button:disabled { opacity: .6; }
@@ -39,6 +42,12 @@ header { position: absolute; top: calc(10px + var(--sa)); left: calc(10px + var(
 .dato, #aviso, #ayuda { background: var(--panel); border-radius: 9px; padding: 5px 10px; font-size: 13px; font-variant-numeric: tabular-nums; }
 .dato:empty, #aviso:empty { display: none; }
 .dato.mal { color: var(--mal); }
+#aviso.mal { background: #8f2413; color: #fff; font-weight: 600; font-size: 16px; }
+#ruta { width: 100%; max-width: 440px; background: var(--panel); border-radius: 9px; padding: 7px 12px; display: grid; gap: 4px; pointer-events: auto; }
+#ruta-texto { font-size: 14px; text-align: center; font-variant-numeric: tabular-nums; }
+#ruta-perfil { width: 100%; height: 38px; }
+#ruta-avance { width: 100%; height: 30px; accent-color: #c04dff; }
+@media (max-height: 480px) { #ruta-perfil { height: 24px; } body.demo #ayuda { display: none; } }
 #aviso, #ayuda { max-width: 440px; text-align: center; font-size: 14px; }
 #mira { position: absolute; left: 50%; top: 50%; width: 26px; height: 26px; margin: -13px; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px rgba(0, 0, 0, .5); }
 footer { position: absolute; bottom: calc(8px + var(--sb)); left: calc(10px + var(--sl)); right: calc(10px + var(--sr)); display: grid; gap: 8px; justify-items: center; }

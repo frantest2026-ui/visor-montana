@@ -1,15 +1,21 @@
 // Descarga y cálculo fuera del hilo principal, para no congelar la cámara.
 import { distanciaRumbo } from './geo.js';
 import { Elevacion, construyeMalla } from './terreno.js';
-import { Nomenclator, bajaRios, nombresVisibles } from './nombres.js';
+import { Nomenclator, alturasTrack, bajaRios, nombresVisibles, trackEnTerreno } from './nombres.js';
 
 const elev = new Elevacion();
 let cadena = Promise.resolve(), ultimo = 0, bajando = false, noAntesDe = 0;
 const nomenclator = new Nomenclator();
 let vista = null;            // última malla enviada, para situar los nombres
 let rios = null, bajandoRios = false;
+let track = null;
 
 self.onmessage = ({ data }) => {
+  if (data.tipo === 'track') {
+    track = data.track;
+    cadena = cadena.then(enviaTrack).catch(() => {});
+    return;
+  }
   ultimo = data.id;
   cadena = cadena.then(() => trabaja(data));
 };
@@ -33,6 +39,7 @@ function envia(p, total, fallos) {
   vista = { p, malla: { ojo: m.ojo, perfil, horizonte: m.horizonte.slice() } };
   self.postMessage({ tipo: 'malla', id: p.id, ...m, total, fallos, lat: p.lat, lon: p.lon },
     [m.vert.buffer, m.ind.buffer, m.crestas.buffer, m.inicio.buffer, m.horizonte.buffer]);
+  enviaTrack();
 }
 
 /** Con el relieve de reserva ya a la vista, pide el oficial y rehace la malla si llega. */
@@ -46,6 +53,13 @@ async function refina(p, total, fallos) {
   } catch {
     noAntesDe = Date.now() + 30000; // se sigue con la reserva
   } finally { bajando = false; }
+}
+
+function enviaTrack() {
+  if (!vista || !track) return;
+  const { linea, senales } = trackEnTerreno(elev, vista.malla, vista.p, track);
+  const alturas = track.conAltitud ? null : alturasTrack(elev, vista.p, track.puntos);
+  self.postMessage({ tipo: 'track', id: vista.p.id, version: track.version, linea, senales, alturas }, [linea.buffer]);
 }
 
 /** Los nombres llegan después del relieve: si faltan, lo demás sigue funcionando. */

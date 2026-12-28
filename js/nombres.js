@@ -1,6 +1,6 @@
 // Nombres de cumbres, collados, lagos y ríos, y cuáles se ven desde donde está el observador.
 import { RAD, caida, distanciaRumbo, localizador, normaliza360 } from './geo.js';
-import { N_AZ } from './terreno.js';
+import { CERCA, N_AZ } from './terreno.js';
 
 export const CELDA = 0.5; // grados; los ficheros de datos/nombres van por celdas
 const ALCANCE_MENOR = 15000; // collados, lagos y ríos: más lejos no se distinguen
@@ -74,14 +74,12 @@ export async function bajaRios(lat, lon) {
 }
 
 /**
- * Elige los nombres visibles y les da importancia. «malla» trae el perfil de cada rayo:
- * la mayor pendiente vista hasta cada distancia, que basta para saber si algo queda tapado.
+ * Función que sitúa un punto (latitud, longitud, altitud) respecto al ojo y dice si se ve.
+ * «malla» trae el perfil de cada rayo: la mayor pendiente vista hasta cada distancia.
  */
-export function nombresVisibles(elev, malla, { lat, lon, alcance }, lugares, rios = []) {
-  const { ojo, perfil: { ds, maximos }, horizonte } = malla, nr = ds.length;
-  const aLocal = localizador(lat, lon), en = [0, 0];
-
-  const mira = (la, lo, h) => {
+function mirador({ ojo, perfil: { ds, maximos }, horizonte }, lat, lon) {
+  const nr = ds.length, aLocal = localizador(lat, lon), en = [0, 0];
+  return (la, lo, h) => {
     aLocal(la, lo, en);
     const d = Math.hypot(en[0], en[1]), y = h - caida(d) - ojo, s = y / d;
     const az = normaliza360(Math.atan2(en[0], en[1]) / RAD), a = Math.floor(az * N_AZ / 360) % N_AZ, b = (a + 1) % N_AZ;
@@ -91,7 +89,70 @@ export function nombresVisibles(elev, malla, { lat, lon, alcance }, lugares, rio
     const tapa = i ? Math.min(maximos[a * nr + i - 1], maximos[b * nr + i - 1]) : -Infinity;
     return { d, az, s, p: [en[0], y, -en[1]], visible: s > tapa - 0.0008 - 6 / d, cielo: s > Math.min(horizonte[a], horizonte[b]) - 0.0015 };
   };
+}
 
+/**
+ * Track pegado al terreno: Float32Array de [x, y, z, avance, visible, corte] por punto,
+ * con puntos intermedios para que no atraviese el relieve. También sitúa los hitos.
+ */
+export function trackEnTerreno(elev, malla, { lat, lon, alcance, alturaOjo }, { puntos, dist, hitos }) {
+  const mira = mirador(malla, lat, lon), aLocal = localizador(lat, lon), en = [0, 0], sal = [];
+  const pon = (la, lo) => {
+    aLocal(la, lo, en);
+    const d = Math.hypot(en[0], en[1]), h = d < alcance ? elev.altitud(la, lo, d) : NaN;
+    if (h !== h) return null;
+    const v = mira(la, lo, h + 1);
+    if (d < CERCA) {
+      // Igual que la malla: lo inmediato no sube de la línea entre los pies y los 100 m.
+      const k = CERCA / Math.max(d, 1), hc = elev.altitud(lat + (la - lat) * k, lon + (lo - lon) * k, CERCA);
+      if (hc === hc) v.p[1] = Math.min(v.p[1], -alturaOjo + (hc - malla.ojo + alturaOjo) * d / CERCA);
+      v.visible = true;
+    }
+    return { ...v, h };
+  };
+  let corte = 1;
+  for (let i = 0; i < puntos.length; i++) {
+    const [la, lo, , nuevo] = puntos[i];
+    if (nuevo) corte = 1;
+    const pasos = [];
+    if (!nuevo && i) {
+      const [pa, po] = puntos[i - 1], l = dist[i] - dist[i - 1];
+      aLocal(la, lo, en);
+      const n = Math.min(400, Math.ceil(l / Math.max(15, 0.01 * (Math.hypot(en[0], en[1]) - l))));
+      for (let k = 1; k < n; k++) pasos.push([pa + (la - pa) * k / n, po + (lo - po) * k / n, dist[i - 1] + l * k / n]);
+    }
+    pasos.push([la, lo, dist[i]]);
+    for (const [a, o, s] of pasos) {
+      const v = pon(a, o);
+      if (!v) { corte = 1; continue; }
+      sal.push(v.p[0], v.p[1], v.p[2], s, v.visible ? 1 : 0, corte);
+      corte = 0;
+    }
+  }
+  const extremos = [{ n: 'Inicio', lat: puntos[0][0], lon: puntos[0][1] }, { n: 'Final', lat: puntos.at(-1)[0], lon: puntos.at(-1)[1] }];
+  if (distanciaRumbo(extremos[0].lat, extremos[0].lon, extremos[1].lat, extremos[1].lon).d < 60) extremos.splice(0, 2, { ...extremos[1], n: 'Inicio y final' });
+  const senales = [];
+  for (const [k, o] of [...extremos, ...hitos].entries()) {
+    const v = pon(o.lat, o.lon);
+    if (v && v.d > 30) senales.push({ n: o.n, tipo: 'hito', h: v.h, d: v.d, az: v.az, p: v.p, tapado: !v.visible, peso: k < extremos.length ? 90 : 50 });
+  }
+  return { linea: Float32Array.from(sal), senales };
+}
+
+/** Altitud del relieve en cada punto del track, o null si no llega a cubrirlo entero. */
+export function alturasTrack(elev, { lat, lon, alcance }, puntos) {
+  const sal = [];
+  for (const [la, lo] of puntos) {
+    const { d } = distanciaRumbo(lat, lon, la, lo), h = d < alcance ? elev.altitud(la, lo, d) : NaN;
+    if (h !== h) return null;
+    sal.push(h);
+  }
+  return sal;
+}
+
+/** Elige los nombres visibles y les da importancia. */
+export function nombresVisibles(elev, malla, { lat, lon, alcance }, lugares, rios = []) {
+  const aLocal = localizador(lat, lon), en = [0, 0], mira = mirador(malla, lat, lon);
   const cumbres = [], sal = [];
   for (const l of lugares) {
     aLocal(l.lat, l.lon, en);

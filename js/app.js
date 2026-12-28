@@ -1,6 +1,7 @@
 import { RAD, distanciaRumbo, normaliza360 } from './geo.js';
 import { Orientacion, baseMirando, corrige, elevacionDe, rumboDe } from './orientacion.js';
-import { Dibujo, metros } from './dibujo.js';
+import { Dibujo, distancia, metros } from './dibujo.js';
+import { Track, leeGPX } from './track.js';
 
 const $ = id => document.getElementById(id);
 const LUGARES = [
@@ -11,7 +12,7 @@ const LUGARES = [
 ];
 
 // ---------- Opciones ----------
-const opciones = { crestas: true, curvas: true, altitudes: true, cumbres: true, collados: true, aguas: true, mapa: false, mapaOpacidad: 60, paso: 50, alcance: 50000, opacidad: 90, campo: 65, altura: 2 };
+const opciones = { crestas: true, curvas: true, altitudes: true, cumbres: true, collados: true, aguas: true, track: true, mapa: false, mapaOpacidad: 60, paso: 50, alcance: 50000, opacidad: 90, campo: 65, altura: 2 };
 try {
   const g = JSON.parse(localStorage.getItem('visor-opciones') || '{}');
   for (const k in opciones) if (typeof g[k] === typeof opciones[k]) opciones[k] = g[k];
@@ -41,6 +42,16 @@ obrero.onerror = () => { errorCarga = 'No se ha podido preparar el relieve en es
 obrero.onmessage = ({ data }) => {
   if (data.tipo === 'rios') { $('v-aguas').textContent = data.estado; return; }
   if (data.id !== peticion || !modo) return;
+  if (data.tipo === 'track') {
+    if (!track || data.version !== versionTrack) return;
+    dibujo.ponTrack(data);
+    if (!track.conAltitud) {
+      if (data.alturas) track.ponAlturas(data.alturas);
+      pintaRuta();
+    }
+    pide();
+    return;
+  }
   if (data.tipo === 'nombres') {
     dibujo.ponNombres(data.nombres);
     errorNombres = data.fallo ? 'No se han podido descargar los nombres.' : '';
@@ -101,6 +112,7 @@ function alSituar(p) {
     else if (observador.precision > 60 && gps.precision < observador.precision / 3 && d > 10) pideMalla(gps.lat, gps.lon);
   }
   observador.precision ??= gps.precision;
+  sigueTrack();
   estado();
 }
 function alFallarGPS(e) {
@@ -137,11 +149,13 @@ function entra(m) {
   aMano = m === 'demo';
   observador = infoMalla = gps = null;
   errorCarga = errorGPS = errorCamara = errorNombres = textoCarga = '';
-  dibujo.malla = null; dibujo.ponNombres([]);
+  dibujo.malla = null; dibujo.track = null; dibujo.ponNombres([]);
+  track?.reinicia(); lugarTrack = null; recorre = false;
   document.body.classList.toggle('demo', m === 'demo');
   $('inicio').hidden = true; $('visor').hidden = false;
   $('ajustar').hidden = m === 'demo';
   ponAjuste(false);
+  pintaRuta();
   dibujo.mide();
 }
 
@@ -173,7 +187,8 @@ function empiezaDemo() {
   $('fallo').textContent = '';
   const i = $('lugar').value;
   let l = LUGARES[i];
-  if (!l) {
+  if (i === 'track' && track) l = vistaTrack(0);
+  else if (!l) {
     const m = $('coordenadas').value.trim().match(/^(-?\d+(?:[.,]\d+)?)\s*[,;\s]\s*(-?\d+(?:[.,]\d+)?)$/);
     const lat = m && +m[1].replace(',', '.'), lon = m && +m[2].replace(',', '.');
     if (!m || Math.abs(lat) > 80 || Math.abs(lon) > 180) {
@@ -184,6 +199,9 @@ function empiezaDemo() {
   }
   entra('demo');
   mirada = { rumbo: l.rumbo, el: l.el };
+  recorre = i === 'track';
+  if (recorre) { $('ruta-avance').value = 0; lugarTrack = track.situa(l.lat, l.lon); }
+  pintaRuta();
   pideMalla(l.lat, l.lon);
 }
 
@@ -225,6 +243,105 @@ function base() {
   return b && corrige(b, ajuste.rumbo, ajuste.el, ajuste.ladeo);
 }
 
+// ---------- Track ----------
+let track = null, versionTrack = 0;
+let lugarTrack = null;   // última posición sobre el track
+let recorre = false;     // demostración que recorre el track
+
+function mandaTrack() {
+  obrero.postMessage({ tipo: 'track', track: track && {
+    version: versionTrack, puntos: track.puntos, dist: track.dist, hitos: track.hitos, conAltitud: track.conAltitud } });
+}
+
+function ponTrack(nuevo) {
+  track = nuevo; versionTrack++; lugarTrack = null;
+  dibujo?.ponTrack(null);
+  mandaTrack();
+  const hay = !!track;
+  $('track-quita').hidden = $('track-invierte').hidden = $('fila-track').hidden = !hay;
+  const op = $('lugar').querySelector('[value=track]');
+  if (hay && !op) $('lugar').add(new Option('Recorrer tu track', 'track'), 0);
+  if (!hay) op?.remove();
+  $('lugar').selectedIndex = 0; $('propias').hidden = true;
+  if (hay) {
+    const r = track.resta(0);
+    $('track-resumen').textContent = `${track.nombre || 'Track sin nombre'}: ${km(r.d)}${desnivel(r)}`;
+  } else $('track-resumen').textContent = 'Un archivo GPX, para verlo sobre el terreno y seguirlo. Se queda en tu móvil: no se envía a ningún sitio.';
+}
+
+function guardaTrack() {
+  try {
+    if (track) localStorage.setItem('visor-track', JSON.stringify({ nombre: track.nombre, puntos: track.puntos, hitos: track.hitos }));
+    else localStorage.removeItem('visor-track');
+    return true;
+  } catch { return false; }
+}
+
+async function importa(archivo) {
+  $('track-fallo').textContent = '';
+  try {
+    if (archivo.size > 30e6) throw new Error('El archivo es demasiado grande');
+    ponTrack(new Track(leeGPX(await archivo.text())));
+    if (!guardaTrack()) $('track-fallo').textContent = 'El track funciona, pero no cabe en la memoria del navegador: habrá que elegirlo otra vez la próxima.';
+  } catch (e) { $('track-fallo').textContent = e.message + '.'; }
+}
+
+const km = d => (d / 1000).toFixed(d < 99950 ? 1 : 0).replace('.', ',') + ' km';
+const desnivel = r => r.sube === null ? '' : ` · ↑ ${metros(r.sube)} · ↓ ${metros(r.baja)}`;
+
+/** Punto del track y hacia dónde mirar para seguirlo. */
+function vistaTrack(s) {
+  const p = track.puntoEn(s), q = track.puntoEn(Math.min(track.largo, s + 300)), o = track.puntoEn(Math.max(0, s - 300));
+  const rumbo = track.largo - s > 20 ? distanciaRumbo(p.lat, p.lon, q.lat, q.lon).rumbo : distanciaRumbo(o.lat, o.lon, p.lat, p.lon).rumbo;
+  return { ...p, rumbo, el: -4 };
+}
+
+function sigueTrack() {
+  if (!track || !gps) return;
+  // Con una ubicación muy imprecisa es mejor no opinar.
+  if (gps.precision <= 100) {
+    const antes = lugarTrack?.fuera;
+    lugarTrack = track.situa(gps.lat, gps.lon, gps.precision);
+    if (lugarTrack.fuera && !antes) navigator.vibrate?.([200, 100, 200]);
+  }
+  pintaRuta(); pide();
+}
+
+function avisoTrack() {
+  if (!track || !opciones.track || !lugarTrack || recorre || modo !== 'camara') return '';
+  const hacia = `${distancia(lugarTrack.desvio)}, hacia el ${PUNTOS[Math.round(lugarTrack.rumbo / 45) % 8]}`;
+  if (lugarTrack.fuera) return `Te has apartado del track: está a ${hacia}.`;
+  return '';
+}
+
+function pintaRuta() {
+  const ver = !!track && opciones.track && (modo === 'camara' || recorre);
+  $('ruta').hidden = !ver;
+  $('ruta-avance').hidden = !recorre;
+  if (!ver) return;
+  const l = lugarTrack;
+  if (!l) $('ruta-texto').textContent = 'Track: esperando una ubicación precisa';
+  else if (!l.tocado) $('ruta-texto').textContent = `El track está a ${distancia(l.desvio)}, hacia el ${PUNTOS[Math.round(l.rumbo / 45) % 8]}`;
+  else $('ruta-texto').textContent = track.largo - l.avance < 30 ? 'Has llegado al final del track' : `Quedan ${km(track.largo - l.avance)}${desnivel(track.resta(l.avance))}`;
+  const c = $('ruta-perfil'), h = track.alturas;
+  c.hidden = !h;
+  if (!h) return;
+  const k = Math.min(2, devicePixelRatio || 1), w = c.clientWidth, a = c.clientHeight, g = c.getContext('2d');
+  c.width = w * k; c.height = a * k; g.scale(k, k);
+  let min = Infinity, max = -Infinity;
+  for (const v of h) { if (v < min) min = v; if (v > max) max = v; }
+  const alto = Math.max(max - min, 50), X = s => 4 + s / track.largo * (w - 8), Y = v => a - 3 - (v - min) / alto * (a - 10);
+  const area = new Path2D();
+  area.moveTo(X(0), a);
+  for (let x = 0; x <= w - 8; x++) { const s = x / (w - 8) * track.largo; area.lineTo(X(s), Y(track.en(h, s))); }
+  area.lineTo(X(track.largo), a); area.closePath();
+  g.fillStyle = '#c04dff'; g.fill(area);
+  if (!l?.tocado) return;
+  g.save(); g.clip(area); g.fillStyle = '#8d8798'; g.fillRect(0, 0, X(l.avance), a); g.restore();
+  g.beginPath(); g.arc(X(l.avance), Y(track.en(h, l.avance)), 4.5, 0, 7);
+  g.fillStyle = '#fff'; g.fill(); g.strokeStyle = '#1b1024'; g.lineWidth = 2; g.stroke();
+}
+
 let tTexto = 0;
 function cuadro(t) {
   requestAnimationFrame(cuadro);
@@ -236,7 +353,7 @@ function cuadro(t) {
   const b = base();
   if (!b) { dibujo.limpia(); return; }
   dibujo.pinta(b, focal(), {
-    ...opciones, relieve: modo === 'demo',
+    ...opciones, relieve: modo === 'demo', avance: lugarTrack?.tocado ? lugarTrack.avance : null,
     arriba: $('visor').firstElementChild.getBoundingClientRect().bottom + 14,
     abajo: innerHeight - $('visor').lastElementChild.getBoundingClientRect().top + 10,
   });
@@ -273,7 +390,7 @@ function estado() {
   const ign = [infoMalla?.oficial && 'MDT25', opciones.mapa && 'MTN', (opciones.cumbres || opciones.collados || opciones.aguas) && 'NGBE', opciones.aguas && 'IGR Hidrografía'].filter(Boolean);
   pon('fuente', `${ign.length ? ign.join(', ') + ' CC BY 4.0 ign.es · ' : ''}${RESERVA}`);
   const alt = infoMalla ? metros(infoMalla.suelo) : '';
-  let aviso = '';
+  let aviso = '', grave = false;
   if (modo === 'demo') {
     pon('gps', alt); pon('brujula', '');
     aviso = errorCarga || textoCarga || avisoMapa() || errorNombres;
@@ -291,6 +408,7 @@ function estado() {
     pon('brujula', tb, !bien);
 
     if (errorGPS) aviso = errorGPS;
+    else if (avisoTrack()) { aviso = avisoTrack(); grave = true; }
     else if (errorCarga || textoCarga) aviso = errorCarga || textoCarga;
     else if (avisoMapa()) aviso = avisoMapa();
     else if (errorCamara) aviso = errorCamara;
@@ -301,7 +419,7 @@ function estado() {
     else if (pg > 30) aviso = `La ubicación tiene un margen de ${pg} m: lo cercano puede no coincidir.`;
     else if (errorNombres) aviso = errorNombres;
   }
-  pon('aviso', aviso);
+  pon('aviso', aviso, grave);
 }
 
 // ---------- Ajuste con los dedos ----------
@@ -390,6 +508,8 @@ function preparaPanel() {
     $('o-' + k).checked = opciones[k];
     $('o-' + k).onchange = e => { opciones[k] = e.target.checked; guarda(); pide(); if (k === 'aguas' && opciones.aguas) rehazMalla(); };
   }
+  $('o-track').checked = opciones.track;
+  $('o-track').onchange = e => { opciones.track = e.target.checked; guarda(); pintaRuta(); pide(); };
   $('o-mapa').onchange = e => ponMapa(e.target.checked);
   $('mapa').setAttribute('aria-pressed', opciones.mapa);
   $('o-mapa').checked = opciones.mapa;
@@ -414,6 +534,22 @@ function preparaPanel() {
 LUGARES.forEach((l, i) => $('lugar').add(new Option(l.n, i)));
 $('lugar').add(new Option('Otras coordenadas…', 'propias'));
 $('lugar').onchange = () => { $('propias').hidden = $('lugar').value !== 'propias'; };
+$('archivo').onchange = async e => {
+  if (e.target.files[0]) await importa(e.target.files[0]);
+  e.target.value = ''; // permite volver a elegir el mismo archivo
+};
+$('track-quita').onclick = () => { ponTrack(null); guardaTrack(); $('track-fallo').textContent = ''; };
+$('track-invierte').onclick = () => { ponTrack(track.invertido()); guardaTrack(); };
+$('ruta-avance').oninput = e => {
+  const s = e.target.value / 1000 * track.largo;
+  lugarTrack = { ...lugarTrack, avance: s, tocado: true };
+  pintaRuta(); pide();
+};
+$('ruta-avance').onchange = e => {
+  const v = vistaTrack(e.target.value / 1000 * track.largo);
+  mirada = { rumbo: v.rumbo, el: v.el };
+  pideMalla(v.lat, v.lon);
+};
 $('demo').onclick = empiezaDemo;
 $('abrir').onclick = () => {
   $('abrir').disabled = true;
@@ -431,7 +567,7 @@ $('deshacer').onclick = () => {
   ponAjuste(true); pide();
 };
 $('video').addEventListener('resize', pide);
-addEventListener('resize', () => { if (dibujo) { dibujo.mide(); pide(); } });
+addEventListener('resize', () => { if (dibujo) { dibujo.mide(); pintaRuta(); pide(); } });
 
 try {
   dibujo = new Dibujo($('gl'), $('rotulos'));
@@ -439,6 +575,10 @@ try {
   dibujo.alRestaurar = () => { if (opciones.mapa && dibujo.malla) dibujo.mapa.centra(dibujo.malla.lat, dibujo.malla.lon); pide(); };
   dibujo.mide();
   preparaPanel();
+  try {
+    const g = JSON.parse(localStorage.getItem('visor-track') || 'null');
+    if (g) ponTrack(new Track(g));
+  } catch { /* guardado ilegible: se empieza sin track */ }
   requestAnimationFrame(cuadro);
 } catch (e) {
   $('fallo').textContent = e.message + '. Conviene actualizar el navegador.';

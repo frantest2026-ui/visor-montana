@@ -139,7 +139,7 @@ export class Elevacion {
 
 // A menos distancia, el error del GPS y de la malla pesa más que el propio relieve:
 // una loma mal situada taparía todo el paisaje. Ese terreno no oculta nada.
-const CERCA = 100;
+export const CERCA = 100;
 
 function anillos(alcance, minimo, razon) {
   const r = [];
