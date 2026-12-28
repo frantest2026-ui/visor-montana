@@ -28,6 +28,7 @@ let sesion = 0;                   // cambia al entrar o salir; descarta respuest
 let aMano = false;                // sin sensores: se mira arrastrando
 let mirada = { rumbo: 0, el: 0 };
 let ajuste = { rumbo: 0, el: 0, ladeo: 0 };
+let zoom = 1;                     // solo al ajustar: amplía a la vez la cámara y el dibujo
 let ajustando = false, pendiente = true, movido = false;
 let reposo = null, tAbajo = 0;    // null, 'auto' (mirando al suelo) o 'manual'
 let intentos = 0;                 // reintentos seguidos de descarga, para espaciarlos
@@ -293,7 +294,7 @@ function focal() {
   if (modo === 'camara' && v.videoWidth) {
     largo = Math.max(v.videoWidth, v.videoHeight) * Math.max(w / v.videoWidth, h / v.videoHeight);
   }
-  return largo / 2 / Math.tan(opciones.campo * RAD / 2);
+  return zoom * largo / 2 / Math.tan(opciones.campo * RAD / 2);
 }
 
 function base() {
@@ -413,7 +414,7 @@ function cuadro(t) {
   if (!pendiente && opciones.ahorro && t - tDibujo < 32) return; // unas 30 imágenes por segundo
   const b = base();
   // Un temblor de menos de medio píxel no merece redibujar.
-  if (!pendiente && b && ultimaBase && Math.max(gira(b.fwd, ultimaBase.fwd), gira(b.up, ultimaBase.up)) < 0.0004) { movido = false; return; }
+  if (!pendiente && b && ultimaBase && Math.max(gira(b.fwd, ultimaBase.fwd), gira(b.up, ultimaBase.up)) < 0.0004 / zoom) { movido = false; return; }
   pendiente = movido = false;
   tDibujo = t; ultimaBase = b;
   if (!b) { dibujo.limpia(); return; }
@@ -494,15 +495,25 @@ function estado() {
 }
 
 // ---------- Ajuste con los dedos ----------
+function ponZoom(v) {
+  zoom = v;
+  $('video').style.transform = v > 1 ? `scale(${v})` : '';
+  for (const b of $('zoom').children) b.setAttribute('aria-pressed', +b.value === v);
+  pide();
+}
+
 function ponAjuste(si) {
   ajustando = si;
+  if (!si) ponZoom(1);
+  $('zoom').hidden = !si;
   $('ajustar').setAttribute('aria-pressed', si);
   $('ajustar').textContent = si ? 'Listo' : 'Ajustar';
   $('mira').hidden = !si;
   $('deshacer').hidden = !si || !(orient.fijo || ajuste.el || ajuste.ladeo);
   $('ayuda').hidden = !(si || modo === 'demo');
   $('ayuda').textContent = si
-    ? 'Arrastra hasta que la línea roja coincida con las cumbres. Con dos dedos cambias el tamaño y el ladeo.'
+    ? zoom > 1 ? 'Lleva una cumbre al círculo y arrastra: con el zoom, el dibujo se mueve más despacio y afinas mejor.'
+      : 'Arrastra hasta que la línea roja coincida con las cumbres. Con dos dedos cambias el tamaño y el ladeo.'
     : 'Arrastra para mirar alrededor. Con dos dedos cambias el tamaño.';
 }
 
@@ -654,6 +665,7 @@ $('mapa').onclick = () => ponMapa(!opciones.mapa);
 $('capas').onclick = () => abrePanel($('panel').hidden);
 $('cerrar').onclick = () => abrePanel(false);
 $('ajustar').onclick = () => { ponAjuste(!ajustando); pide(); };
+for (const b of $('zoom').children) b.onclick = () => { ponZoom(+b.value); ponAjuste(true); };
 $('deshacer').onclick = () => {
   ajuste = { rumbo: 0, el: 0, ladeo: 0 };
   orient.fijo = false;

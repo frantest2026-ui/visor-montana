@@ -52,6 +52,9 @@ header { position: absolute; top: calc(10px + var(--sa)); left: calc(10px + var(
 #mira { position: absolute; left: 50%; top: 50%; width: 26px; height: 26px; margin: -13px; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px rgba(0, 0, 0, .5); }
 footer { position: absolute; bottom: calc(8px + var(--sb)); left: calc(10px + var(--sl)); right: calc(10px + var(--sr)); display: grid; gap: 8px; justify-items: center; }
 nav { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; pointer-events: auto; }
+#zoom { display: flex; gap: 8px; pointer-events: auto; }
+#zoom button { min-width: 58px; padding: 8px 10px; }
+@media (max-height: 480px) { #zoom { position: absolute; right: 0; bottom: 0; flex-direction: column; } }
 #fuente { font-size: 11px; color: #fff; text-shadow: 0 0 3px #000, 0 0 3px #000; text-align: center; }
 
 #panel { position: fixed; z-index: 2; left: 50%; transform: translateX(-50%); bottom: 0; width: 100%; max-width: 480px; max-height: 72%; overflow: auto;
