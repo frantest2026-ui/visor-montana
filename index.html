@@ -24,7 +24,7 @@
     <h1>Visor de montaña</h1>
     <p>Dibuja sobre el paisaje el relieve, el mapa y los nombres de las cumbres, collados y ríos que tienes delante.</p>
     <button id="abrir" class="principal">Abrir la cámara</button>
-    <p class="nota">Pedirá permiso para el movimiento, la cámara y la ubicación. La imagen no sale del móvil. Para descargar el relieve se consulta al IGN y a un servidor de Amazon, que reciben la zona aproximada.</p>
+    <p class="nota">Pedirá permiso para el movimiento, la cámara y la ubicación. La imagen no sale del móvil. Para descargar el relieve se consulta al IGN y a un servidor de Amazon, que reciben la zona aproximada. El tiempo se consulta a Open-Meteo y RainViewer, también con la zona aproximada.</p>
     <h2>Tu track</h2>
     <p id="track-resumen" class="nota">Un archivo GPX, para verlo sobre el terreno y seguirlo. Se queda en tu móvil: no se envía a ningún sitio.</p>
     <div class="fila">
@@ -69,9 +69,17 @@
     <div id="estado">
       <span id="gps" class="dato"></span>
       <span id="brujula" class="dato"></span>
+      <span id="uv" class="dato"></span>
+      <span id="radar" class="dato"></span>
     </div>
     <p id="aviso" role="status"></p>
+    <div id="alerta" role="alert" hidden><p id="alerta-texto"></p><button id="alerta-cierra">Entendido</button></div>
   </header>
+  <div id="altitud" hidden>
+    <canvas id="altimetro" aria-hidden="true"></canvas>
+    <p id="cota"></p>
+    <p id="desnivel"></p>
+  </div>
   <div id="mira" hidden></div>
   <footer>
     <div id="ruta" hidden>
@@ -87,6 +95,7 @@
       <button id="ajustar" aria-pressed="false">Ajustar</button>
       <button id="deshacer" hidden>Usar brújula</button>
       <button id="mapa" aria-pressed="false">Mapa</button>
+      <button id="tiempo" aria-expanded="false" aria-controls="panel-tiempo">Tiempo</button>
       <button id="capas" aria-expanded="false" aria-controls="panel">Capas</button>
       <button id="salir">Salir</button>
     </nav>
@@ -100,7 +109,26 @@
   <p class="nota" id="reposo-ayuda"></p>
 </section>
 
-<section id="panel" hidden aria-label="Capas y opciones">
+<section id="panel-tiempo" class="panel" hidden aria-label="Tiempo">
+  <div class="cabecera"><h2>Tiempo</h2><button id="tiempo-cierra">Cerrar</button></div>
+  <div id="tiempo-datos"></div>
+  <label class="linea"><span>Avisar de tormentas</span><input type="checkbox" id="o-tormentas"></label>
+  <label class="linea"><span>Recordar el protector solar</span>
+    <select id="o-uv"><option value="3">Desde UV 3, moderado</option><option value="6">Desde UV 6, alto</option><option value="8">Desde UV 8, muy alto</option><option value="0">Nunca</option></select></label>
+  <button id="ejemplo">Ver un ejemplo de los avisos</button>
+  <h2>Consultar además</h2>
+  <div class="enlaces">
+    <a class="boton" id="va-aemet" href="https://www.aemet.es/es/eltiempo/prediccion/avisos" target="_blank" rel="noopener">Avisos AEMET</a>
+    <a class="boton" href="https://www.aemet.es/es/eltiempo/observacion/rayos" target="_blank" rel="noopener">Rayos AEMET</a>
+    <a class="boton" id="va-windy" href="https://www.windy.com/" target="_blank" rel="noopener">Windy</a>
+    <a class="boton" id="va-meteoblue" href="https://www.meteoblue.com/es/" target="_blank" rel="noopener">meteoblue</a>
+  </div>
+  <p class="nota"><strong>Que no haya aviso no significa que no haya tormenta.</strong> El radar llega con unos diez minutos de retraso, no detecta rayos y entre montañas puede no ver la lluvia. Si oyes un trueno, la tormenta ya está cerca.</p>
+  <p class="nota">Los avisos solo aparecen con la web abierta y la pantalla encendida.</p>
+  <p class="nota">Previsión: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a>, CC BY 4.0, datos interpolados. Radar: <a href="https://www.rainviewer.com/" target="_blank" rel="noopener">RainViewer</a>.</p>
+</section>
+
+<section id="panel" class="panel" hidden aria-label="Capas y opciones">
   <div class="cabecera"><h2>Capas y opciones</h2><button id="cerrar">Cerrar</button></div>
   <label class="linea" id="fila-track" hidden><span>Track</span><input type="checkbox" id="o-track"></label>
   <label class="linea"><span>Mapa del IGN</span><input type="checkbox" id="o-mapa"></label>
@@ -113,8 +141,9 @@
   <label class="linea"><span>Curvas de nivel</span><input type="checkbox" id="o-curvas"></label>
   <label class="linea"><span>Altitudes</span><input type="checkbox" id="o-altitudes"></label>
   <label class="linea"><span>Corona de la brújula</span><input type="checkbox" id="o-corona"></label>
+  <label class="linea"><span>Regla de altitud</span><input type="checkbox" id="o-regla"></label>
   <label class="linea"><span>Ahorro de batería</span><input type="checkbox" id="o-ahorro"></label>
-  <label class="linea"><span>Sonido al desviarse del track</span><input type="checkbox" id="o-sonido"></label>
+  <label class="linea"><span>Sonido en los avisos</span><input type="checkbox" id="o-sonido"></label>
   <button id="descansa">Poner en reposo</button>
   <p class="nota">Con el ahorro activado, el visor entra en reposo al llevar el móvil mirando al suelo. En reposo se apagan la cámara y el dibujo, pero sigue el track.</p>
   <label class="linea"><span>Separación entre curvas</span>

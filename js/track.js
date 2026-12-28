@@ -2,6 +2,7 @@
 import { RAD, diferencia, distanciaRumbo, normaliza360 } from './geo.js';
 
 const MAX_PUNTOS = 12000;
+const UMBRAL_COTA = 30; // m: altos y bajos que merecen señalarse como siguiente cota
 const UMBRAL_DESNIVEL = 5; // m: por debajo, los altibajos se consideran ruido
 
 const entidad = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
@@ -50,6 +51,23 @@ export function leeGPX(texto) {
   return { nombre, puntos, hitos: lee('wpt', xml).filter(h => h.n).slice(0, 60).map(({ n, lat, lon }) => ({ n, lat, lon })) };
 }
 
+/** Índices de los máximos y mínimos alternos separados al menos «umbral» metros. */
+function extremos(h, umbral) {
+  const giros = [];
+  let dir = 0, ext = 0, min = 0, max = 0;
+  for (let i = 1; i < h.length; i++) {
+    if (dir === 0) {
+      if (h[i] < h[min]) min = i;
+      if (h[i] > h[max]) max = i;
+      if (h[i] - h[min] >= umbral) { dir = 1; giros.push(min); ext = i; }
+      else if (h[max] - h[i] >= umbral) { dir = -1; giros.push(max); ext = i; }
+    } else if ((h[i] - h[ext]) * dir >= 0) ext = i;
+    else if ((h[ext] - h[i]) * dir >= umbral) { giros.push(ext); dir = -dir; ext = i; }
+  }
+  if (dir) giros.push(ext);
+  return giros;
+}
+
 /** Recorrido con distancias acumuladas, desnivel y búsqueda de la posición. */
 export class Track {
   constructor({ nombre, puntos, hitos = [] }) {
@@ -91,19 +109,7 @@ export class Track {
     }
     const sube = new Float64Array(n), baja = new Float64Array(n);
     // Entre un mínimo y un máximo separados más que el umbral, todo cuenta como subida.
-    const giros = [0];
-    let dir = 0, ext = 0, min = 0, max = 0;
-    for (let i = 1; i < n; i++) {
-      if (dir === 0) {
-        if (h[i] < h[min]) min = i;
-        if (h[i] > h[max]) max = i;
-        if (h[i] - h[min] >= UMBRAL_DESNIVEL) { dir = 1; giros.push(min); ext = i; }
-        else if (h[max] - h[i] >= UMBRAL_DESNIVEL) { dir = -1; giros.push(max); ext = i; }
-      } else if ((h[i] - h[ext]) * dir >= 0) ext = i;
-      else if ((h[ext] - h[i]) * dir >= UMBRAL_DESNIVEL) { giros.push(ext); dir = -dir; ext = i; }
-    }
-    if (dir) giros.push(ext);
-    giros.push(n - 1);
+    const giros = [0, ...extremos(h, UMBRAL_DESNIVEL), n - 1];
     for (let g = 1; g < giros.length; g++) {
       const a = giros[g - 1], b = giros[g], real = Math.abs(h[b] - h[a]) >= UMBRAL_DESNIVEL;
       let s = 0, d = 0;
@@ -113,7 +119,7 @@ export class Track {
         sube[i] = sube[a] + s; baja[i] = baja[a] + d;
       }
     }
-    Object.assign(this, { alturas: h, sube, baja });
+    Object.assign(this, { alturas: h, sube, baja, cotas: extremos(h, UMBRAL_COTA) });
   }
 
   en(lista, s) {
@@ -139,6 +145,17 @@ export class Track {
       sube: this.alturas ? this.sube[n] - this.en(this.sube, s) : null,
       baja: this.alturas ? this.baja[n] - this.en(this.baja, s) : null,
     };
+  }
+
+  /** Siguiente alto o bajo del recorrido: {tipo, h, d, desnivel}, o null sin altitudes o al final. */
+  siguiente(s) {
+    if (!this.alturas) return null;
+    const aqui = this.en(this.alturas, s), fin = this.dist.length - 1;
+    // Al llegar casi a una cota se señala ya la próxima.
+    const i = this.cotas.find(c => this.dist[c] > s + 20 && Math.abs(this.alturas[c] - aqui) >= 3) ?? (this.largo - s > 20 ? fin : -1);
+    if (i < 0) return null;
+    const h = this.alturas[i];
+    return { tipo: i === fin ? 'final' : h > aqui ? 'alto' : 'bajo', h, d: this.dist[i] - s, desnivel: h - aqui };
   }
 
   reinicia() {

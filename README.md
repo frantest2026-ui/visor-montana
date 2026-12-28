@@ -19,6 +19,8 @@ La guía del proyecto y sus fases están en [CLAUDE.md](CLAUDE.md). Están escri
 - `js/nombres.js`: elige los nombres visibles y su importancia, según lo aislada que esté cada cumbre.
 - `js/track.js`: lee el GPX y calcula avance, desnivel y desvío. El track se guarda solo en el navegador.
 - `js/cinta.js`: corona de grados de la brújula, a la misma escala que el paisaje.
+- `js/altimetro.js`: regla de altitud y desnivel andado. La siguiente cota (altos y bajos separados al menos 30 m) la calcula `js/track.js`.
+- `js/meteo.js`: cálculos del tiempo (UV, previsión, lectura del radar, movimiento de la lluvia y cuándo repetir avisos). `js/tiempo.js` descarga y `js/panelmeteo.js` redacta y muestra.
 - `js/zonas.js`: qué necesita cada zona y su descarga. Cada zona es una caché `zona-…` del navegador. `js/almacen.js` busca primero en lo guardado y después en la red.
 - `sw.js`: guarda la propia web para abrirla sin red.
 - `js/mapa.js`: mapa del IGN como textura, en tres niveles de detalle: hasta unos 2,5, 10 y 40 km.
@@ -37,6 +39,11 @@ La guía del proyecto y sus fases están en [CLAUDE.md](CLAUDE.md). Están escri
 | ICGC, aludes (WMS) | Responde y permite lecturas desde el navegador; capa `NZ.SnowAvalanche`. Dibujo sin probar. |
 
 ## Límites conocidos
+- Tormentas: se deducen de la lluvia intensa del radar (RainViewer, imágenes cada 10 minutos, alrededor de 1 km por píxel) y de los códigos de tormenta de la previsión (Open-Meteo). No hay detección de rayos. El radar puede no ver la lluvia entre montañas.
+- La llegada supone que la lluvia sigue con el movimiento de la última media hora.
+- Los avisos solo funcionan con la web abierta. Las notificaciones con el móvil bloqueado exigirían un servidor.
+- Windy (API de pago), meteoblue y AEMET (clave personal) no se consultan de forma automática: la web es pública y la clave quedaría a la vista. Hay enlaces a los tres.
+- Índice UV y tiempo sin conexión: se usa la última previsión guardada, de hasta 36 horas. El radar no se guarda.
 - Safari puede borrar lo guardado si pasan días sin usar la web. Añadida a la pantalla de inicio no ocurre, pero guarda sus datos aparte de Safari: zonas y track deben cargarse desde ese icono.
 - La zona se guarda para el alcance elegido en «Capas» al descargarla (50 km de fábrica). Con un alcance mayor faltará el relieve lejano.
 - La descarga se detiene si la web pasa a segundo plano; «Completar» sigue donde se quedó.

@@ -17,7 +17,8 @@ button, .boton { font-weight: 600; cursor: pointer; }
 .boton { display: grid; place-items: center; }
 .oculto { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 .oculto:focus-visible + *, .boton:has(+ .oculto:focus-visible) { outline: 3px solid #fff; outline-offset: 2px; }
-nav button { padding: 8px 13px; }
+nav button { padding: 8px 10px; font-size: 15px; }
+a { color: inherit; }
 button.principal, button[aria-pressed="true"] { background: var(--acento); color: #1d1a08; border-color: transparent; }
 button:disabled { opacity: .6; }
 :focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
@@ -45,22 +46,36 @@ header { position: absolute; top: calc(10px + var(--sa)); left: calc(10px + var(
 .dato:empty, #aviso:empty { display: none; }
 .dato.mal { color: var(--mal); }
 #aviso.mal { background: #8f2413; color: #fff; font-weight: 600; font-size: 16px; }
+#alerta { width: 100%; max-width: 440px; display: flex; align-items: center; gap: 10px; background: #ffd23f; color: #1d1a08; border-radius: 10px; padding: 10px 12px; font-size: 14px; font-weight: 600; pointer-events: auto; }
+#alerta.mal { background: #8f2413; color: #fff; }
+#alerta p { flex: 1; }
+#alerta button { background: rgba(0, 0, 0, .18); border-color: currentColor; padding: 8px 12px; }
+#tiempo-datos { display: grid; gap: 8px; font-size: 15px; }
+.enlaces { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.enlaces a { text-decoration: none; text-align: center; font-size: 15px; }
+.panel select { max-width: 60%; }
 #ruta { width: 100%; max-width: 440px; background: var(--panel); border-radius: 9px; padding: 7px 12px; display: grid; gap: 4px; pointer-events: auto; }
 #ruta-texto { font-size: 14px; text-align: center; font-variant-numeric: tabular-nums; }
 #ruta-perfil { width: 100%; height: 38px; }
 #ruta-avance { width: 100%; height: 30px; accent-color: #c04dff; }
 @media (max-height: 480px) { #ruta-perfil { height: 24px; } body.demo #ayuda { display: none; } }
 #aviso, #ayuda { max-width: 440px; text-align: center; font-size: 14px; }
+#altitud { position: absolute; left: calc(8px + var(--sl)); top: 40%; width: 96px; display: grid; gap: 4px; font-size: 12px; line-height: 1.3; font-variant-numeric: tabular-nums; }
+#altimetro { width: 96px; height: 230px; }
+#altitud p { justify-self: start; width: max-content; background: var(--panel); border-radius: 8px; padding: 4px 7px; white-space: pre; }
+#altitud p:empty { display: none; }
+#cota { color: #8ff0c0; }
+@media (max-height: 480px) { #altimetro { height: 120px; } }
 #mira { position: absolute; left: 50%; top: 50%; width: 26px; height: 26px; margin: -13px; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px rgba(0, 0, 0, .5); }
 footer { position: absolute; bottom: calc(8px + var(--sb)); left: calc(10px + var(--sl)); right: calc(10px + var(--sr)); display: grid; gap: 8px; justify-items: center; }
-nav { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; pointer-events: auto; }
+nav { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; pointer-events: auto; }
 #zoom { display: flex; gap: 8px; pointer-events: auto; }
 #zoom button { min-width: 58px; padding: 8px 10px; }
 @media (max-height: 480px) { header { gap: 5px; } #rumbo { font-size: 15px; } }
 @media (max-height: 480px) { #zoom { position: absolute; right: 0; bottom: 0; flex-direction: column; } }
 #fuente { font-size: 11px; color: #fff; text-shadow: 0 0 3px #000, 0 0 3px #000; text-align: center; }
 
-#panel { position: fixed; z-index: 2; left: 50%; transform: translateX(-50%); bottom: 0; width: 100%; max-width: 480px; max-height: 72%; overflow: auto;
+.panel { position: fixed; z-index: 2; left: 50%; transform: translateX(-50%); bottom: 0; width: 100%; max-width: 480px; max-height: 72%; overflow: auto;
   background: var(--fondo); border-radius: 16px 16px 0 0; padding: 14px 18px calc(18px + var(--sb)); display: grid; gap: 6px; }
 .cabecera, .linea { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
 .linea input { width: 24px; height: 24px; accent-color: var(--acento); }
@@ -84,4 +99,5 @@ output { color: var(--suave); font-variant-numeric: tabular-nums; }
   gap: 18px; padding: 32px; text-align: center; touch-action: manipulation; }
 #reposo-ruta { font-size: 20px; font-variant-numeric: tabular-nums; }
 #reposo-aviso { font-size: 22px; font-weight: 700; color: #ff9d8a; }
+#reposo-aviso { white-space: pre-line; }
 #reposo p:empty { display: none; }

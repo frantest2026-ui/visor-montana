@@ -1,6 +1,6 @@
 // Corona graduada de la brújula, vista desde dentro. Va a la misma escala que el paisaje:
 // cada marca queda en la vertical de lo que está en ese rumbo, a la altura del horizonte.
-import { RAD, normaliza360 } from './geo.js';
+import { RAD, diferencia, normaliza360 } from './geo.js';
 
 export const PUNTOS = ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'];
 const paso = (lista, minimo) => lista.find(p => p >= minimo) ?? lista.at(-1);
@@ -17,7 +17,8 @@ export function marcas(rumbo, el, f, semiancho) {
   return sal;
 }
 
-export function pintaCinta(c, b, f) {
+/** «nucleo»: {rumbo} de la lluvia fuerte más importante, o null. */
+export function pintaCinta(c, b, f, nucleo) {
   const g = c.getContext('2d'), k = Math.min(2, devicePixelRatio || 1), caja = c.getBoundingClientRect();
   const w = caja.width, h = caja.height;
   if (c.width !== Math.round(w * k) || c.height !== Math.round(h * k)) { c.width = Math.round(w * k); c.height = Math.round(h * k); }
@@ -45,6 +46,18 @@ export function pintaCinta(c, b, f) {
     g.fillStyle = col; g.fillText(m.texto, cx + m.x, base - alto - 4);
   }
   g.globalAlpha = 1;
+  if (nucleo) {
+    // Fuera de la vista, queda en el borde hacia el que hay que girar.
+    const d = diferencia(nucleo.rumbo, b.rumbo), k = f / Math.max(0.35, Math.cos(b.el * RAD));
+    const real = Math.abs(d) < 80 ? k * Math.tan(d * RAD) : Infinity, dentro = Math.abs(real) < semi - 16;
+    const x = cx + (dentro ? real : Math.sign(d || 1) * (semi - 16)), yy = dentro ? y(real) - 6 : y(semi) - 8;
+    const rayo = new Path2D(`M${x + 3} ${yy - 24} L${x - 6} ${yy - 9} L${x - 0.5} ${yy - 9} L${x - 3} ${yy + 3} L${x + 7} ${yy - 14} L${x + 1} ${yy - 14}Z`);
+    traza(rayo, 'rgba(0,0,0,.8)', 4); g.fillStyle = '#ff7a4d'; g.fill(rayo);
+    if (!dentro) {
+      const s = Math.sign(d || 1), fl = new Path2D(`M${x + s * 10} ${yy - 16} L${x + s * 15} ${yy - 10} L${x + s * 10} ${yy - 4}`);
+      traza(fl, 'rgba(0,0,0,.8)', 5); traza(fl, '#ff7a4d', 2.4);
+    }
+  }
   const p = new Path2D(`M${cx - 6} ${h} L${cx + 6} ${h} L${cx} ${h - 9}Z`);
   traza(p, 'rgba(0,0,0,.7)', 3); g.fillStyle = '#ffd23f'; g.fill(p);
 }

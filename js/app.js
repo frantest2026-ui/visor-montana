@@ -1,7 +1,9 @@
 import { RAD, distanciaRumbo, normaliza360 } from './geo.js';
 import { Orientacion, baseMirando, corrige, elevacionDe, rumboDe } from './orientacion.js';
-import { Dibujo, distancia, metros } from './dibujo.js';
+import { Dibujo, distancia, metros, miles } from './dibujo.js';
 import { PUNTOS, pintaCinta } from './cinta.js';
+import { Desnivel, pintaAltimetro } from './altimetro.js';
+import { preparaTiempo } from './panelmeteo.js';
 import { Track, leeGPX } from './track.js';
 import { preparaZonas } from './panelzonas.js';
 
@@ -14,7 +16,7 @@ const LUGARES = [
 ];
 
 // ---------- Opciones ----------
-const opciones = { crestas: true, curvas: true, altitudes: true, cumbres: true, collados: true, aguas: true, track: true, corona: true, mapa: false, mapaOpacidad: 60, paso: 50, alcance: 50000, ahorro: true, sonido: true, opacidad: 90, campo: 65, altura: 2 };
+const opciones = { crestas: true, curvas: true, altitudes: true, cumbres: true, collados: true, aguas: true, track: true, corona: true, regla: true, tormentas: true, avisoUV: 8, mapa: false, mapaOpacidad: 60, paso: 50, alcance: 50000, ahorro: true, sonido: true, opacidad: 90, campo: 65, altura: 2 };
 try {
   const g = JSON.parse(localStorage.getItem('visor-opciones') || '{}');
   for (const k in opciones) if (typeof g[k] === typeof opciones[k]) opciones[k] = g[k];
@@ -33,6 +35,8 @@ let zoom = 1;                     // solo al ajustar: amplía a la vez la cámar
 let ajustando = false, pendiente = true, movido = false;
 let reposo = null, tAbajo = 0;    // null, 'auto' (mirando al suelo) o 'manual'
 let intentos = 0;                 // reintentos seguidos de descarga, para espaciarlos
+let meteo = null;
+let andado = new Desnivel();       // subido y bajado desde que se abrió la cámara
 let gps = null, observador = null, infoMalla = null;
 let flujo = null, vigia = null, despierto = null;
 let textoCarga = '', errorCarga = '', errorGPS = '', errorCamara = '', errorNombres = '';
@@ -75,6 +79,9 @@ obrero.onmessage = ({ data }) => {
       if (data.fallos) tReintento = proximo();
       else { tReintento = 0; intentos = 0; }
       infoMalla = data;
+      // Solo cuenta el desnivel de verdad caminado, no el de la demostración.
+      if (modo === 'camara') andado.anota(data.suelo, data.oficial);
+      pintaAltitud();
       dibujo.sube(data);
       if (opciones.mapa) dibujo.mapa.centra(data.lat, data.lon);
     }
@@ -172,7 +179,7 @@ function vigilaReposo(t) {
   if (modo !== 'camara' || !orient.base || aMano) return;
   const el = elevacionDe(orient.base);
   if (reposo === 'auto') { if (el > -45) ponReposo(null); return; }
-  if (reposo || !opciones.ahorro || ajustando || !$('panel').hidden || el > -60) { tAbajo = 0; return; }
+  if (reposo || !opciones.ahorro || ajustando || !$('panel').hidden || !$('panel-tiempo').hidden || el > -60) { tAbajo = 0; return; }
   tAbajo ||= t;
   if (t - tAbajo > 15000) ponReposo('auto');
 }
@@ -200,6 +207,8 @@ function entra(m) {
   orient.reinicia();
   ajuste = { rumbo: 0, el: 0, ladeo: 0 };
   aMano = m === 'demo';
+  andado = new Desnivel();
+  meteo.entra(m);
   observador = infoMalla = gps = null;
   errorCarga = errorGPS = errorCamara = errorNombres = textoCarga = '';
   dibujo.malla = null; dibujo.track = null; dibujo.ponNombres([]);
@@ -208,7 +217,7 @@ function entra(m) {
   $('inicio').hidden = true; $('visor').hidden = false;
   $('ajustar').hidden = m === 'demo';
   ponAjuste(false);
-  pintaRuta();
+  pintaRuta(); pintaAltitud();
   dibujo.mide();
 }
 
@@ -376,7 +385,34 @@ function avisoTrack() {
   return '';
 }
 
+/** Regla de altitud, siguiente cota y desnivel. Con track salen de él; sin track, de lo andado. */
+function pintaAltitud() {
+  const ver = opciones.regla && !!infoMalla;
+  $('altitud').hidden = !ver;
+  if (!ver) return;
+  const con = track?.alturas && opciones.track && lugarTrack?.tocado && !lugarTrack.fuera, s = lugarTrack?.avance;
+  // Recorriendo el track en la demostración, la altitud es la del punto elegido.
+  const h = con && recorre ? track.en(track.alturas, s) : infoMalla.suelo;
+  let cota, texto;
+  if (con) {
+    const c = track.siguiente(s);
+    cota = c?.h ?? null;
+    if (c) {
+      const falta = c.h - h;
+      texto = `${{ alto: 'Alto', bajo: 'Bajo', final: 'Final' }[c.tipo]}: ${metros(c.h)}\n${falta >= 0 ? '↑' : '↓'} ${metros(Math.abs(falta))}\na ${distancia(c.d)}`;
+    } else texto = '';
+    pon('desnivel', `↑ ${miles(track.en(track.sube, s))} de ${metros(track.sube.at(-1))}\n↓ ${miles(track.en(track.baja, s))} de ${metros(track.baja.at(-1))}`);
+  } else {
+    cota = (Math.floor(h / 100) + 1) * 100;
+    texto = `Cota ${metros(cota)}\n↑ ${metros(cota - h)}`;
+    pon('desnivel', modo === 'camara' ? `Andado\n↑ ${metros(andado.sube)}\n↓ ${metros(andado.baja)}` : '');
+  }
+  pon('cota', texto);
+  pintaAltimetro($('altimetro'), h, cota);
+}
+
 function pintaRuta() {
+  pintaAltitud();
   const ver = !!track && opciones.track && (modo === 'camara' || recorre);
   $('ruta').hidden = !ver;
   $('ruta-avance').hidden = !recorre;
@@ -404,13 +440,39 @@ function pintaRuta() {
   g.fillStyle = '#fff'; g.fill(); g.strokeStyle = '#1b1024'; g.lineWidth = 2; g.stroke();
 }
 
+/** Hueco que ocupa la regla, para no escribir nombres encima. */
+/** Centra la regla entre la cabecera y los botones; si no cabe, deja solo las cifras. */
+function colocaAltitud() {
+  const e = $('altitud');
+  if (e.hidden) return;
+  // En horizontal, avisos y botones van centrados y el lateral queda libre.
+  const v = $('visor'), libre = innerWidth > 640;
+  const arriba = (libre ? $('rumbo') : v.firstElementChild).getBoundingClientRect().bottom + 8;
+  const abajo = libre ? innerHeight - 8 : v.lastElementChild.getBoundingClientRect().top - 8;
+  const c = $('altimetro'), antes = c.hidden;
+  c.hidden = false;
+  c.hidden = e.offsetHeight > abajo - arriba;
+  e.style.top = Math.round(Math.max(arriba, (arriba + abajo - e.offsetHeight) / 2)) + 'px';
+  if (antes && !c.hidden) pintaAltitud();
+}
+function margenAltitud() {
+  if ($('altitud').hidden) return { izquierda: 4, medio: 0, semialto: 0 };
+  const r = $('altitud').getBoundingClientRect();
+  return { izquierda: r.right + 4, medio: (r.top + r.bottom) / 2, semialto: r.height / 2 + 14 };
+}
+
 let tTexto = 0, tDibujo = 0, ultimaBase = null;
 const gira = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 function cuadro(t) {
   requestAnimationFrame(cuadro);
   if (!modo) return;
   if (tReintento && t > tReintento && !cargando && navigator.onLine !== false) rehazMalla();
-  if (t - tTexto > 250) { tTexto = t; vigilaReposo(t); estado(); }
+  if (t - tTexto > 250) {
+    tTexto = t; vigilaReposo(t);
+    const l = (modo === 'camara' && gps) || observador;
+    if (l) meteo.vigila(l);
+    estado();
+  }
   if (reposo || !(pendiente || movido)) return;
   if (!pendiente && opciones.ahorro && t - tDibujo < 32) return; // unas 30 imágenes por segundo
   const b = base();
@@ -422,7 +484,7 @@ function cuadro(t) {
   if (!b) { dibujo.limpia(); return; }
   dibujo.pinta(b, focal(), {
     ...opciones, relieve: modo === 'demo', avance: lugarTrack?.tocado ? lugarTrack.avance : null,
-    arriba: $('visor').firstElementChild.getBoundingClientRect().bottom + 14,
+    ...margenAltitud(), arriba: $('visor').firstElementChild.getBoundingClientRect().bottom + 14,
     abajo: innerHeight - $('visor').lastElementChild.getBoundingClientRect().top + 10,
   });
 }
@@ -454,7 +516,7 @@ function ponRumbo(b, corona = true) {
   const r = b ? Math.round(rumboDe(b)) % 360 : 0;
   // Sin un norte fiable, el rumbo se marca como dudoso.
   pon('rumbo', b ? `${PUNTOS[Math.round(r / 45) % 8]} ${r}°` : '', modo === 'camara' && !orient.fijo && !orient.fino);
-  if (corona && opciones.corona) pintaCinta($('cinta'), b && { rumbo: rumboDe(b), el: elevacionDe(b) }, focal());
+  if (corona && opciones.corona) pintaCinta($('cinta'), b && { rumbo: rumboDe(b), el: elevacionDe(b) }, focal(), meteo?.nucleo());
 }
 
 function estado() {
@@ -496,8 +558,11 @@ function estado() {
     else if (sinRed) aviso = 'Sin conexión: se usa lo que hay guardado en el móvil.';
   }
   pon('aviso', aviso, grave);
+  const e = meteo.etiquetas();
+  pon('uv', ...e.uv); pon('radar', ...e.radar);
+  colocaAltitud();
   if (reposo) {
-    pon('reposo-aviso', grave || errorGPS ? aviso : '');
+    pon('reposo-aviso', [meteo.alerta(), grave || errorGPS ? aviso : ''].filter(Boolean).join('\n'));
     pon('reposo-ruta', $('ruta').hidden ? '' : $('ruta-texto').textContent);
   }
 }
@@ -517,6 +582,7 @@ function ponAjuste(si) {
   $('ajustar').setAttribute('aria-pressed', si);
   $('ajustar').textContent = si ? 'Listo' : 'Ajustar';
   $('mira').hidden = !si;
+  $('tiempo').hidden = si; if (si) meteo.abre(false);
   $('deshacer').hidden = !si || !(orient.fijo || ajuste.el || ajuste.ladeo);
   $('ayuda').hidden = !(si || modo === 'demo');
   $('ayuda').textContent = si
@@ -585,6 +651,7 @@ function ponCampo(v) {
 
 // ---------- Panel ----------
 function abrePanel(si) {
+  meteo?.abre(false);
   $('panel').hidden = !si;
   $('capas').setAttribute('aria-expanded', si);
 }
@@ -598,6 +665,8 @@ function preparaPanel() {
     $('o-' + k).checked = opciones[k];
     $('o-' + k).onchange = e => { opciones[k] = e.target.checked; guarda(); pide(); if (k === 'aguas' && opciones.aguas) rehazMalla(); };
   }
+  $('o-regla').checked = opciones.regla;
+  $('o-regla').onchange = e => { opciones.regla = e.target.checked; pintaAltitud(); guarda(); pide(); };
   const corona = () => { $('cinta').hidden = !opciones.corona; };
   $('o-corona').checked = opciones.corona; corona();
   $('o-corona').onchange = e => { opciones.corona = e.target.checked; corona(); guarda(); pide(); };
@@ -674,6 +743,7 @@ $('abrir').onclick = () => {
 $('salir').onclick = sale;
 $('mapa').onclick = () => ponMapa(!opciones.mapa);
 $('capas').onclick = () => abrePanel($('panel').hidden);
+$('tiempo').onclick = () => { const si = $('panel-tiempo').hidden; abrePanel(false); meteo.abre(si); };
 $('cerrar').onclick = () => abrePanel(false);
 $('ajustar').onclick = () => { ponAjuste(!ajustando); pide(); };
 for (const b of $('zoom').children) b.onclick = () => { ponZoom(+b.value); ponAjuste(true); };
@@ -693,6 +763,7 @@ try {
   dibujo.alRestaurar = () => { if (opciones.mapa && dibujo.malla) dibujo.mapa.centra(dibujo.malla.lat, dibujo.malla.lon); pide(); };
   dibujo.mide();
   preparaPanel();
+  meteo = preparaTiempo({ opciones, guarda, suena, cambia: () => { estado(); meteo.pintaPanel(); pide(); } });
   panelZonas = preparaZonas({ track: () => track, lugares: LUGARES, leeCoordenadas, alcance: () => opciones.alcance });
   try {
     const g = JSON.parse(localStorage.getItem('visor-track') || 'null');

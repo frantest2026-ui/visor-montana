@@ -226,7 +226,7 @@ export class Dibujo {
     const g = this.ctx, puestos = [];
     g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
     const libre = (x, y, w, h) => {
-      if (x - w / 2 < 4 || x + w / 2 > this.w - 4 || y < o.arriba || y > this.h - o.abajo) return false;
+      if (x - w / 2 < (Math.abs(y - o.medio) < o.semialto ? o.izquierda : 4) || x + w / 2 > this.w - 4 || y < o.arriba || y > this.h - o.abajo) return false;
       for (const r of puestos) if (Math.abs(r[0] - x) < (r[2] + w) / 2 && Math.abs(r[1] - y) < (r[3] + h) / 2) return false;
       puestos.push([x, y, w, h]);
       return true;
