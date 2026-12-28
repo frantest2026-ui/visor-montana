@@ -40,11 +40,20 @@ Mostrar siempre la atribución de cada fuente, empezando por el IGN (CC BY 4.0).
 3. **Tracks.** Importar GPX, pegarlo al terreno, mostrar posición en directo, distancia restante, desnivel y aviso de desvío. Diferenciar los tramos visibles de los ocultos.
 4. **Sin cobertura.** Descargar una zona y usarla sin red. Vigilar batería.
 5. **Aludes.** Capas separadas: pendiente calculada (tramos de 30° a 45°), cartografía oficial donde exista y enlace al boletín del día.
+6. **Guía en gafas.** Mostrar en unas gafas con pantalla una versión mínima del track: flecha de dirección, distancia al siguiente punto, desnivel restante y aviso de desvío. El móvil calcula y las gafas solo muestran. No incluye la línea superpuesta al terreno: 5° de error la desplazan casi 90 m a 1 km.
+   Hecho cuando: la guía se lee en unas gafas reales durante una ruta conocida y se apaga al instante.
+
+### Preparar la fase 6 sin construirla todavía
+- Mantener el cálculo de la guía separado de su dibujo. `js/track.js` ya no depende de la pantalla: conservarlo así.
+- Los datos nuevos de guía (rumbo a seguir, distancia al siguiente punto) van en el cálculo, no en `js/app.js`, y se entregan como datos y no como textos ya redactados.
+- Safari en iPhone no permite Bluetooth desde una web: para gafas como las ENGO haría falta una app nativa pequeña.
+- Primera candidata: ENGO 2 (deportivas, plataforma ActiveLook). REKKIE (ventisca): no se ha encontrado forma de enviarle datos propios. Confirmar con el fabricante compatibilidad, frío intenso y uso con casco antes de que el usuario compre nada.
 
 ## Seguridad
 - La app es una ayuda, no un instrumento de navegación único. Mostrar siempre la precisión del GPS y de la brújula, y avisar cuando sean malas.
 - No presentar nunca una zona como «segura». Distinguir «sin riesgo cartografiado» de «sin datos».
 - La pendiente no equivale al riesgo de aludes: faltan nieve, viento, temperatura y zonas de llegada desde arriba.
+- En las gafas, mostrar muy poco y permitir apagarlo al instante. La flecha orienta, pero no avisa de cornisas, grietas ni aludes.
 
 ## Primer encargo
 Comprobar el acceso a los datos y construir la fase 1, publicada en GitHub Pages para probarla en el iPhone.
