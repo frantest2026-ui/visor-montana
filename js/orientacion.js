@@ -66,16 +66,22 @@ export class Orientacion {
     this.tNorte = 0;
     this.tFino = 0;
     this.fijo = false;
+    this.revisa = false;    // tras un corte, comprobar si el ajuste manual sigue valiendo
     this.tBase = 0;
   }
 
   /** Evento «deviceorientation». */
   relativo(e, pantalla, t) {
-    if (e.alpha == null || e.beta == null || e.gamma == null) return;
-    if (this.absoluta) return;
+    if (![e.alpha, e.beta, e.gamma].every(Number.isFinite)) return;
+    const c = e.webkitCompassHeading;
+    if (this.absoluta) {
+      // Si el otro evento se ha callado, o es un iPhone, manda este.
+      if (typeof c !== 'number' && t - this.tBase < 1000) return;
+      this.absoluta = false; this.base = null; this.norte = null; this.fino = false;
+    }
+    if (typeof c === 'number' && this.base && t - this.tBase > 1500) this.trasCorte();
     const b = baseDesdeAngulos(e.alpha, e.beta, e.gamma, pantalla);
     this.suaviza(b, t);
-    const c = e.webkitCompassHeading;
     if (typeof c === 'number' && c >= 0) {
       this.precision = typeof e.webkitCompassAccuracy === 'number' ? e.webkitCompassAccuracy : null;
       // El rumbo de iOS se refiere al borde superior del móvil. Coincide con el de la
@@ -91,7 +97,7 @@ export class Orientacion {
 
   /** Evento «deviceorientationabsolute» (Android). */
   absoluto(e, pantalla, t) {
-    if (e.alpha == null || e.beta == null || e.gamma == null) return;
+    if (![e.alpha, e.beta, e.gamma].every(Number.isFinite)) return;
     const b = baseDesdeAngulos(e.alpha, e.beta, e.gamma, pantalla);
     if (!this.base || this.absoluta || t - this.tBase > 1000) {
       // Sin evento relativo: se usa directamente esta orientación.
@@ -101,6 +107,13 @@ export class Orientacion {
     } else if (Math.abs(elevacionDe(b)) < 75) {
       this.corrigeNorte(diferencia(rumboDe(b), rumboDe(this.cruda)), true, t);
     }
+  }
+
+  /** iOS puede empezar a contar los giros desde otro punto después de parar los sensores. */
+  trasCorte() {
+    this.base = null;
+    if (this.fijo) this.revisa = true;
+    else { this.norte = null; this.fino = false; }
   }
 
   suaviza(b, t) {
@@ -119,7 +132,12 @@ export class Orientacion {
   }
 
   corrigeNorte(valor, fiable, t) {
-    if (this.fijo) return;
+    if (this.fijo) {
+      if (!this.revisa || !fiable) return;
+      this.revisa = false;
+      if (Math.abs(diferencia(valor, this.norte || 0)) < 25) return;
+      this.fijo = false; this.norte = null;
+    }
     if (this.norte === null || (fiable && !this.fino)) {
       this.norte = valor;
       if (fiable) { this.fino = true; this.tFino = t; }

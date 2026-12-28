@@ -141,6 +141,25 @@ test('iPhone: la brújula fija el norte y el ajuste manual lo respeta', () => {
   angulo(rumboDe(o.actual()), 100, 0.1);
 });
 
+test('iPhone: tras un corte de los sensores se vuelve a tomar el norte', () => {
+  const ev = (rumbo, cero) => ({ alpha: 360 - rumbo + cero, beta: 70, gamma: 0, webkitCompassHeading: rumbo, webkitCompassAccuracy: 10 });
+  const pasa = (o, cero, desde) => { for (let t = desde; t < desde + 3000; t += 20) o.relativo(ev(100, cero), 0, t); };
+  for (const fijo of [false, true]) {
+    const o = new Orientacion();
+    pasa(o, 40, 0); o.fijo = fijo;
+    pasa(o, 160, 20000);
+    angulo(rumboDe(o.actual()), 100, 0.1);
+    assert.equal(o.fijo, false);
+  }
+  // Si la referencia no ha cambiado, el ajuste manual se conserva.
+  const o = new Orientacion();
+  pasa(o, 40, 0); o.fijo = true; pasa(o, 40, 20000);
+  assert.equal(o.fijo, true);
+  // Una lectura inválida no lo estropea.
+  o.relativo({ alpha: NaN, beta: 70, gamma: 0 }, 0, 23100);
+  angulo(rumboDe(o.actual()), 100, 0.1);
+});
+
 test('Android: con y sin evento relativo', () => {
   const o = new Orientacion();
   for (let t = 0; t < 8000; t += 20) {

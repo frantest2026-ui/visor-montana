@@ -15,7 +15,7 @@ La guía del proyecto y sus fases están en [CLAUDE.md](CLAUDE.md). Están escri
 - `js/terreno.js`: descarga la elevación y crea una malla polar alrededor del observador, con curvatura terrestre y refracción. Calcula crestas, horizonte y altitudes visibles.
 - `js/tiff.js`: lee la elevación oficial del IGN. El MDT25 se usa en los 8 km más cercanos y se mezcla con la de reserva. El MDT05 (5 m) se usa hasta 1,5 km, por casillas fijas de 0,02° (unos 0,4 MB cada una), suavizado porque llega en metros enteros.
 - `js/dibujo.js`: WebGL para el relieve y las curvas; la profundidad oculta lo que queda detrás. Un lienzo 2D para crestas y rótulos.
-- `js/orientacion.js`: el giroscopio da el movimiento y la brújula solo marca el norte. Tras un ajuste manual la brújula deja de corregir, hasta pulsar «Usar brújula». El zoom de «Ajustar» (2× y 4×) amplía a la vez la cámara y el dibujo, y se quita al terminar.
+- `js/orientacion.js`: el giroscopio da el movimiento y la brújula solo marca el norte. Tras un ajuste manual la brújula deja de corregir, hasta pulsar «Usar brújula». Si el iPhone deja de enviar lecturas, se avisa y se intenta reactivar. El zoom de «Ajustar» (2× y 4×) amplía a la vez la cámara y el dibujo, y se quita al terminar.
 - `js/nombres.js`: elige los nombres visibles y su importancia, según lo aislada que esté cada cumbre.
 - `js/track.js`: lee el GPX y calcula avance, desnivel y desvío. El track se guarda solo en el navegador.
 - `js/cinta.js`: corona de grados de la brújula, a la misma escala que el paisaje.

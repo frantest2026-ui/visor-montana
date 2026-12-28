@@ -120,18 +120,42 @@ function pideMalla(lat, lon) {
 const rehazMalla = () => observador && pideMalla(observador.lat, observador.lon);
 
 // ---------- Sensores ----------
+let permiso = true;              // permiso de movimiento del iPhone
+let tSensor = 0, tEscucha = 0;   // última lectura y último intento de reactivar los sensores
+const pidePermiso = typeof DeviceOrientationEvent !== 'undefined' && DeviceOrientationEvent.requestPermission;
+
+/** Volver a apuntarse a los eventos hace que el iPhone arranque de nuevo los sensores. */
+function escucha() {
+  tEscucha = performance.now();
+  for (const [n, f] of [['deviceorientation', alMover], ['deviceorientationabsolute', alMoverAbs]]) {
+    removeEventListener(n, f); addEventListener(n, f);
+  }
+}
+/** El iPhone envía lecturas sin parar; otros móviles callan si están quietos. */
+const parados = () => !!pidePermiso && modo === 'camara' && !aMano && !!orient.base && performance.now() - tSensor > 2500;
+
+function vigilaSensores(t) {
+  if (modo === 'camara' && !document.hidden && permiso && t - tSensor > 2500 && t - tEscucha > 4000) escucha();
+}
+
+/** Debe llamarse dentro de un toque: el iPhone solo muestra así la pregunta. */
+async function activaBrujula() {
+  if (pidePermiso) permiso = await DeviceOrientationEvent.requestPermission().then(r => r === 'granted', () => false);
+  escucha(); estado(); pide();
+}
+
 function alMover(e) {
   if (modo !== 'camara') return;
+  if (Number.isFinite(e.alpha)) tSensor = performance.now();
   orient.relativo(e, pantalla(), performance.now());
   if (orient.base) { aMano = false; movido = true; }
 }
 function alMoverAbs(e) {
   if (modo !== 'camara') return;
+  if (Number.isFinite(e.alpha)) tSensor = performance.now();
   orient.absoluto(e, pantalla(), performance.now());
   if (orient.base) { aMano = false; movido = true; }
 }
-addEventListener('deviceorientation', alMover);
-addEventListener('deviceorientationabsolute', alMoverAbs);
 
 function alSituar(p) {
   const c = p.coords;
@@ -247,16 +271,15 @@ async function empiezaCamara() {
   }
   preparaSonido();
   // En iPhone este permiso debe pedirse lo primero, dentro del propio toque.
-  let sensores = true;
-  if (typeof DeviceOrientationEvent !== 'undefined' && DeviceOrientationEvent.requestPermission) {
-    sensores = await DeviceOrientationEvent.requestPermission().then(r => r === 'granted', () => false);
-  }
+  permiso = true;
+  if (pidePermiso) permiso = await DeviceOrientationEvent.requestPermission().then(r => r === 'granted', () => false);
   entra('camara');
+  tSensor = 0; escucha();
   const s = sesion;
   mirada = { rumbo: 0, el: 0 };
   setTimeout(() => {
     if (s === sesion && !orient.base) { aMano = true; estado(); pide(); }
-  }, sensores ? 2500 : 0);
+  }, permiso ? 2500 : 0);
   errorGPS = 'Buscando la ubicación…';
   estado();
   mantenDespierto();
@@ -327,6 +350,7 @@ function sale() {
 document.addEventListener('visibilitychange', () => {
   if (document.hidden || modo !== 'camara') return;
   mantenDespierto();
+  tSensor = performance.now(); escucha(); // al volver, los sensores pueden no arrancar solos
   if (reposo) return;
   if (flujo && flujo.getVideoTracks().every(t => t.readyState === 'ended')) abreCamara(sesion);
   else $('video').play().catch(() => {});
@@ -634,7 +658,7 @@ function cuadro(t) {
   if (!modo) return;
   if (tReintento && t > tReintento && !cargando && navigator.onLine !== false) rehazMalla();
   if (t - tTexto > 250) {
-    tTexto = t; vigilaReposo(t);
+    tTexto = t; vigilaSensores(t); vigilaReposo(t);
     const l = (modo === 'camara' && gps) || observador;
     if (l) meteo.vigila(l);
     if (opciones.aludes) oficiales.vigila();
@@ -690,7 +714,7 @@ function pon(id, texto, mal = false) {
 function ponRumbo(b, corona = true) {
   const r = b ? Math.round(rumboDe(b)) % 360 : 0;
   // Sin un norte fiable, el rumbo se marca como dudoso.
-  pon('rumbo', b ? `${PUNTOS[Math.round(r / 45) % 8]} ${r}°` : '', modo === 'camara' && !orient.fijo && !orient.fino);
+  pon('rumbo', b ? `${PUNTOS[Math.round(r / 45) % 8]} ${r}°` : '', modo === 'camara' && (parados() || !orient.fijo && !orient.fino));
   if (corona && opciones.corona) pintaCinta($('cinta'), b && { rumbo: rumboDe(b), el: elevacionDe(b) }, focal(), meteo?.nucleo());
 }
 
@@ -702,7 +726,7 @@ function estado() {
   const ign = [infoMalla?.fino && 'MDT05', infoMalla?.oficial && 'MDT25', opciones.mapa ? 'MTN' : simula && 'PNOA', (opciones.cumbres || opciones.collados || opciones.aguas) && 'NGBE', opciones.aguas && 'IGR Hidrografía'].filter(Boolean);
   pon('fuente', `${opciones.aludes ? `Aludes: ICGC CC BY 4.0${boletin?.b && boletin.b.fuente !== 'ICGC' ? `, boletín ${boletin.b.fuente}` : ''} · ` : ''}${ign.length ? ign.join(', ') + ' CC BY 4.0 ign.es · ' : ''}${RESERVA}`);
   const alt = infoMalla ? metros(infoMalla.suelo) : '';
-  let aviso = '', grave = false;
+  let aviso = '', grave = false, sensor = false;
   const sinRed = navigator.onLine === false;
   if (modo === 'demo') {
     $('gps-l').textContent = 'Altitud'; pon('gps', alt); pon('brujula', '');
@@ -713,7 +737,8 @@ function estado() {
     pon('gps', gps ? `±${pg}\u00a0m${alt && !opciones.regla ? ' · ' + alt : ''}` : 'buscando', !gps || pg > 30);
     const p = orient.precision, conocida = p != null && p >= 0;
     let bien = true, tb;
-    if (aMano) { tb = 'sin sensores'; bien = false; }
+    if (aMano) { tb = permiso ? 'sin sensores' : 'sin permiso'; bien = false; }
+    else if (parados()) { tb = 'parada'; bien = false; }
     else if (orient.fijo) tb = 'ajustada';
     else if (orient.norte === null) { tb = 'sin norte'; bien = false; }
     else if (!orient.fino) { tb = 'sin fijar'; bien = false; }
@@ -721,12 +746,16 @@ function estado() {
     else { tb = '± desconocido'; bien = false; }
     pon('brujula', tb, !bien);
 
-    if (errorGPS) aviso = errorGPS;
-    else if (avisoTrack()) { aviso = avisoTrack(); grave = true; }
+    sensor = aMano || parados();
+    if (avisoTrack()) { aviso = avisoTrack(); grave = true; } // un desvío importa más que la brújula
+    else if (sensor) {
+      aviso = !permiso ? 'La brújula no tiene permiso. Toca «Activar brújula» y acepta «Movimiento y orientación». Si no aparece la pregunta, cierra del todo la web, también en las aplicaciones abiertas, y vuelve a entrar.'
+        : aMano ? 'El móvil no envía su orientación. Toca «Activar brújula»; mientras tanto puedes mirar arrastrando.'
+          : 'La brújula se ha parado y el dibujo ya no sigue al móvil. Toca «Activar brújula».';
+    } else if (errorGPS) aviso = errorGPS;
     else if (errorCarga || textoCarga) aviso = errorCarga || textoCarga;
     else if (avisoMapa()) aviso = avisoMapa();
     else if (errorCamara) aviso = errorCamara;
-    else if (aMano) aviso = 'El móvil no da su orientación. Puedes mirar alrededor arrastrando.';
     else if (!orient.fijo && orient.norte === null) aviso = 'Este navegador no indica el norte. Con «Ajustar» puedes llevar el dibujo a su sitio.';
     else if (!orient.fijo && !orient.fino) aviso = 'Para fijar el rumbo, sujeta el móvil en vertical y apunta un momento por debajo del horizonte.';
     else if (!orient.fijo && ((conocida && p > 15) || p < 0)) aviso = 'La brújula está poco fina. Suele mejorar al mover el móvil en forma de ocho, lejos de metales.';
@@ -737,7 +766,8 @@ function estado() {
   // Los avisos leves se retiran al rato para despejar la vista; las casillas siguen en rojo.
   if (aviso !== avisoVisto) { avisoVisto = aviso; tAviso = performance.now(); }
   pon('aviso', aviso, grave);
-  $('aviso').hidden = !aviso || (!grave && !errorGPS && !errorCarga && performance.now() - tAviso > 9000);
+  $('aviso').hidden = !aviso || (!grave && !sensor && !errorGPS && !errorCarga && performance.now() - tAviso > 9000);
+  $('activa').hidden = !sensor;
   const e = meteo.etiquetas();
   pon('uv', ...e.uv); pon('radar', ...e.radar);
   $('tiempo').dataset.nivel = meteo.nivel();
@@ -792,7 +822,7 @@ function ponAjuste(si) {
   ayuda(si
     ? zoom > 1 ? 'Lleva una cumbre al círculo y arrastra: con el zoom, el dibujo se mueve más despacio y afinas mejor.'
       : 'Arrastra hasta que la línea del horizonte coincida con las cumbres. Con dos dedos cambias el tamaño y el ladeo.'
-    : modo === 'demo' ? 'Arrastra para mirar alrededor. Con dos dedos cambias el tamaño.' : '');
+    : modo === 'demo' ? 'Arrastra para mirar alrededor: aquí la vista no sigue al móvil. Con dos dedos cambias el tamaño.' : '');
 }
 
 const dedos = new Map(), zona = $('gestos');
@@ -979,6 +1009,7 @@ $('abrir').onclick = () => {
   $('abrir').disabled = true;
   empiezaCamara().finally(() => { $('abrir').disabled = false; });
 };
+$('activa').onclick = activaBrujula;
 $('salir').onclick = pideSalir;
 $('mapa').onclick = () => ponMapa(!opciones.mapa);
 $('capas').onclick = () => abrePanel($('panel').hidden);

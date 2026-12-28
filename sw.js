@@ -2,14 +2,14 @@
 // La lista la escribe herramientas/version.js: cada archivo va con su huella, y así
 // nunca se mezclan archivos de dos versiones distintas.
 const ARCHIVOS = {
-  'index.html': 'sha256-rr2qk2U8vF90PSJKZayEhNeC6eDMl7D/rAFx8M6PqPs=',
+  'index.html': 'sha256-TCEvtq0ejvdESvPpHS54W10Ka6LdszUJr7j4hHWD6WE=',
   'manifest.webmanifest': 'sha256-Lj64J9pao1UI9j9diZIlx5CnTMigU5fYYpQuswhgqbA=',
-  'css/estilo.css': 'sha256-SzvijSua0zGBJ4hNjx3DwMqWrya31azcACEGGOKfrNs=',
+  'css/estilo.css': 'sha256-CJe+jAPWZibYX4/Wbte47OgI7LQvAEM8x+C86LGmZtk=',
   'datos/nombres/indice.json': 'sha256-MOgcGGPTIusBCMGwmDJfDtkaayKp9wKZyCzvc0OpEJg=',
   'js/almacen.js': 'sha256-HFnWQf7E2Ip8538JHwy+GlT6mNN1LU636AUYHvRWF/4=',
   'js/altimetro.js': 'sha256-ZCofIKjnQvo9GbYeXbdtxlnrqGmDSuaHuEnTRVrzAMA=',
   'js/aludes.js': 'sha256-JoC4345qE0inyVHO10cwazkNuXlpF4uDmtEAxZbpTBE=',
-  'js/app.js': 'sha256-XlUP1UUmyhWpfoyc8pl7q3MeNMSQtY21PCcjj6l9X2k=',
+  'js/app.js': 'sha256-wwlqgfEBTpvCY8S523hvsy5WDx76hH5S6+p3Kn/6I/U=',
   'js/boletin.js': 'sha256-+VMTqQAkeQzYhlZkFWXBtIrxIZvdN4+VqJ+3FSQu5DU=',
   'js/boletines.js': 'sha256-mz+GqgjbceW61Hl/kDsyOoxTbOkJUZjv+KiT9ksdaMU=',
   'js/cinta.js': 'sha256-+Ye95n8HGrP6K7tn9Zh7uzh5dHNwCJMlB9lheZi60s0=',
@@ -19,7 +19,7 @@ const ARCHIVOS = {
   'js/mapa.js': 'sha256-SiS3RERUEGjOVaU0r+m9zH2GdApCaeYBdlfu2H+96vg=',
   'js/meteo.js': 'sha256-dD/qkwut/mTyOa5DP1rt0me/wzkXxij2W0KZAEupGEo=',
   'js/nombres.js': 'sha256-VmflUjbT2IWTzTKgC/F8NO8I3kNdiYZmo+2+4RwVA1U=',
-  'js/orientacion.js': 'sha256-4bqYs8uAaDe5krmORZVaDcvzyJIalF3ip6jeXGGcrDE=',
+  'js/orientacion.js': 'sha256-DtoG4uWvCw5wqmS5w40JLP6HeNyXv3iR7c+JCmzZ+9E=',
   'js/panelmeteo.js': 'sha256-slUwv1oxsAS/X1f/WuoHfLgTqCzWPZKiyXd8ZqHOMYg=',
   'js/panelzonas.js': 'sha256-1ixEE9nrYOOrcyaZP2riU11txxhxjJwjiiv6Vda15LI=',
   'js/perfil.js': 'sha256-5TlsGfR/80sjjIvs/Gy+pMvXQ4VHFm3vDA3qANVlkFI=',
