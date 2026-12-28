@@ -134,10 +134,10 @@ export function preparaTiempo({ opciones, guarda, suena, cambia }) {
     /** Etiquetas de la pantalla: [texto, malo]. */
     etiquetas() {
       const p = tiempo.prevision, u = p ? enHora(p, 'uv_index', Date.now() / 1000) : null, r = radarUtil(), n = r?.nucleo;
-      const uv = u === null ? ['', false] : [`UV ${Math.round(u)} · ${nivelUV(u)}`, Math.round(u) >= 8];
+      const uv = u === null ? ['', false] : [`${Math.round(u)} ${nivelUV(u)}`, Math.round(u) >= 8];
       const sin = tiempo.radar || tiempo.fallos.radar || navigator.onLine === false;
-      return { uv, radar: n ? [`⚡ ${distancia(n.d * 1000)} ${hacia(n.rumbo)}${n.eta === null ? '' : ` · ${n.eta < 10 ? '<10' : Math.round(n.eta / 5) * 5} min`}`, true]
-        : r ? ['Radar: sin lluvia intensa', false] : sin && lugar ? ['Radar: sin datos', true] : ['', false] };
+      return { uv, radar: n ? [`${distancia(n.d * 1000)} ${hacia(n.rumbo)}${n.eta === null ? '' : `\nen ${n.eta < 10 ? '<10' : Math.round(n.eta / 5) * 5} min`}`, true]
+        : r ? ['sin lluvia fuerte', false] : sin && lugar ? ['sin datos', true] : ['', false] };
     },
     /** Dirección del núcleo, para señalarla en la brújula. */
     nucleo: () => radarUtil()?.nucleo || null,

@@ -1,6 +1,7 @@
 // Dibujo del terreno: WebGL para relieve y curvas, y un lienzo 2D para crestas y rótulos.
 import { RAD, diferencia } from './geo.js';
 import { Mapa } from './mapa.js';
+import { pal } from './temas.js';
 import { FLOTANTES, N_AZ, N_SECTORES } from './terreno.js';
 
 const VS = `#version 300 es
@@ -13,14 +14,19 @@ void main(){ h=q.x; luz=q.y; merc=t; d=length(p.xz); gl_Position=m*vec4(p,1.); }
 const FS = `#version 300 es
 precision highp float;
 in highp float h; in highp float d; in float luz; in highp vec2 merc;
-uniform float paso, grosor, curvas, relieve, alcance, mapa; uniform vec3 encaje[3];
+uniform float paso, grosor, curvas, relieve, alcance, mapa, modo; uniform vec3 encaje[3], curva1, curva2;
 uniform sampler2D t0, t1, t2; out vec4 color;
 float borde(vec2 u){ vec2 b=min(u,1.-u); return smoothstep(0.,.04,min(b.x,b.y)); }
 float raya(float v, float fw, float w){ float x=abs(fract(v-.5)-.5)/fw; return 1.-smoothstep(w*.5-.5,w*.5+.5,x); }
 void main(){
   float fw=max(fwidth(h),1e-4), lejos=clamp(d/alcance,0.,1.);
   vec4 c=vec4(0.);
-  if(relieve>.5){
+  if(relieve>0. && modo>.5){
+    // Niebla y noche: relieve sintético, sin colores de paisaje.
+    float s=.25+.9*max(luz,0.);
+    vec3 b=modo<1.5?mix(vec3(.13,.20,.25)*s*1.5,vec3(.50,.58,.63),.8*sqrt(lejos)):vec3(.24,.035,.025)*s*(1.-.5*lejos);
+    c=vec4(b*relieve,relieve);
+  } else if(relieve>0.){
     vec3 b=mix(vec3(.30,.38,.24),vec3(.52,.47,.38),smoothstep(900.,1900.,h));
     b=mix(b,vec3(.80,.80,.80),smoothstep(2300.,3200.,h));
     if(h<.5) b=vec3(.20,.36,.48);
@@ -32,6 +38,7 @@ void main(){
   if(mapa>0.){
     vec4 k=m0+(1.-m0.a)*(m1+(1.-m1.a)*m2);
     k.rgb*=.62+.5*clamp(luz,0.,1.);
+    if(modo>1.5) k.rgb=vec3(.62,.09,.06)*dot(k.rgb,vec3(.3,.59,.11)); // un mapa blanco deslumbraría
     c=k*mapa+c*(1.-k.a*mapa);
   }
   if(curvas>.5 && h>.5){
@@ -41,7 +48,7 @@ void main(){
     float n=raya(h/paso,fw/paso,grosor)*f1*.75, g=raya(h/(paso*5.),fw/(paso*5.),grosor*2.)*f5;
     float s=max(raya(h/paso,fw/paso,grosor*3.)*f1*.22, raya(h/(paso*5.),fw/(paso*5.),grosor*4.)*f5*.4)*cerca;
     float a=max(n,g)*cerca;
-    vec3 t=mix(vec3(1.,.82,.25),vec3(1.,.95,.75),sqrt(lejos));
+    vec3 t=mix(curva1,curva2,sqrt(lejos));
     c=c*(1.-s);
     c.a=max(c.a,s);
     c=vec4(t*a,a)+c*(1.-a);
@@ -78,7 +85,7 @@ export class Dibujo {
       if (!gl.getShaderParameter(s, gl.COMPILE_STATUS) && !gl.isContextLost()) throw new Error(gl.getShaderInfoLog(s));
     }
     gl.linkProgram(prog); gl.useProgram(prog);
-    this.u = Object.fromEntries(['m', 'paso', 'grosor', 'curvas', 'relieve', 'alcance', 'mapa', 'encaje', 't0', 't1', 't2']
+    this.u = Object.fromEntries(['m', 'paso', 'grosor', 'curvas', 'relieve', 'alcance', 'mapa', 'modo', 'curva1', 'curva2', 'encaje', 't0', 't1', 't2']
       .map(n => [n, gl.getUniformLocation(prog, n)]));
     [0, 1, 2].forEach(i => gl.uniform1i(this.u['t' + i], i));
     this.vb = gl.createBuffer(); this.ib = gl.createBuffer();
@@ -137,9 +144,11 @@ export class Dibujo {
       sx * R[0], sy * U[0], A * F[0], F[0], sx * R[1], sy * U[1], A * F[1], F[1],
       sx * R[2], sy * U[2], A * F[2], F[2], 0, 0, B, 0]);
     gl.uniform1f(u.paso, o.paso);
-    gl.uniform1f(u.grosor, 1.1 * this.k);
+    gl.uniform1f(u.grosor, 1.1 * this.k * pal.trazo);
     gl.uniform1f(u.curvas, o.curvas ? 1 : 0);
-    gl.uniform1f(u.relieve, o.relieve ? 1 : 0);
+    gl.uniform1f(u.relieve, pal.relieve ? (o.relieve ? 0.9 : pal.relieve) : o.relieve ? 1 : 0);
+    gl.uniform1f(u.modo, pal.modo);
+    gl.uniform3fv(u.curva1, pal.curva1); gl.uniform3fv(u.curva2, pal.curva2);
     gl.uniform1f(u.alcance, o.alcance);
     gl.uniform1f(u.mapa, o.mapa ? o.mapaOpacidad / 100 : 0);
     if (o.mapa) {
@@ -183,9 +192,9 @@ export class Dibujo {
       }
     }
     g.lineCap = 'round';
-    const traza = (v, col, an) => { g.strokeStyle = col; g.lineWidth = an; g.stroke(v); };
-    traza(dentro, 'rgba(0,0,0,.35)', 2.6); traza(dentro, 'rgba(255,255,255,.85)', 1.1);
-    traza(cielo, 'rgba(0,0,0,.45)', 4.2); traza(cielo, '#ff5a7a', 2.2);
+    const traza = (v, col, an) => { g.strokeStyle = col; g.lineWidth = an * pal.trazo; g.stroke(v); };
+    traza(dentro, 'rgba(0,0,0,.35)', 2.6); traza(dentro, pal.cresta, 1.1);
+    traza(cielo, 'rgba(0,0,0,.45)', 4.2); traza(cielo, pal.cielo, 2.2);
   }
 
   /** Continuo donde se ve, a trazos donde lo tapa el terreno, y apagado lo ya recorrido. */
@@ -216,10 +225,10 @@ export class Dibujo {
     g.lineCap = g.lineJoin = 'round';
     const traza = (v, col, an) => { g.strokeStyle = col; g.lineWidth = an; g.stroke(v); };
     g.setLineDash([2, 7]);
-    traza(t.tapa, 'rgba(0,0,0,.5)', 4); traza(t.tapa, '#e2b3ff', 2.2);
+    traza(t.tapa, 'rgba(0,0,0,.5)', 4); traza(t.tapa, pal.tapado, 2.2);
     g.setLineDash([]);
-    traza(t.hecho, 'rgba(0,0,0,.45)', 5); traza(t.hecho, '#b9b3c4', 2.6);
-    traza(t.ve, 'rgba(0,0,0,.6)', 7); traza(t.ve, '#c04dff', 4.2);
+    traza(t.hecho, 'rgba(0,0,0,.45)', 5); traza(t.hecho, pal.hecho, 2.6);
+    traza(t.ve, 'rgba(0,0,0,.6)', 7); traza(t.ve, pal.track, 4.2);
   }
 
   pintaRotulos(proy, o) {
@@ -241,20 +250,20 @@ export class Dibujo {
       if (!p || p[0] < 0 || p[0] > this.w || p[1] < 0 || p[1] > this.h) continue;
       g.strokeStyle = 'rgba(0,0,0,.75)'; g.lineWidth = 3;
       if (tipo === 'curva') {
-        if (libre(p[0], p[1], 74, 40)) escribe(miles(e.h), p[0], p[1], '600 11px system-ui', '#ffd84d');
+        if (libre(p[0], p[1], 74, 40)) escribe(miles(e.h), p[0], p[1], '600 11px system-ui', pal.curva);
         continue;
       }
       if (tipo === 'rio' || tipo === 'agua') {
         const f = 'italic 600 12px system-ui', t = recorta(e.n);
         g.font = f;
         if (!libre(p[0], p[1], g.measureText(t).width + 14, 34)) continue;
-        escribe(t, p[0], p[1] - (tipo === 'agua' ? 6 : 0), f, '#8fd3ff');
-        if (tipo === 'agua') escribe(`${this.altura(e)} · ${distancia(e.d)}`, p[0], p[1] + 8, '11px system-ui', '#cfe8f7');
+        escribe(t, p[0], p[1] - (tipo === 'agua' ? 6 : 0), f, pal.agua);
+        if (tipo === 'agua') escribe(`${this.altura(e)} · ${distancia(e.d)}`, p[0], p[1] + 8, '11px system-ui', pal.agua);
         else riosPuestos.add(e.n);
         continue;
       }
       // Cumbres, collados y altos sin nombre: rótulo encima, con una guía hasta el punto.
-      const nombre = e.n ? recorta(e.n) : this.altura(e), color = tipo === 'paso' ? '#9ff0c0' : tipo === 'hito' ? '#e2b3ff' : '#fff';
+      const nombre = e.n ? recorta(e.n) : this.altura(e), color = tipo === 'paso' ? pal.paso : tipo === 'hito' ? pal.tapado : pal.texto;
       const detalle = e.tapado ? `tapado · ${distancia(e.d)}` : e.n ? `${this.altura(e)} · ${distancia(e.d)}` : distancia(e.d);
       const f1 = `600 ${tipo === 'paso' ? 12 : 13}px system-ui`, f2 = '11px system-ui';
       g.font = f1; const a1 = g.measureText(nombre).width;
@@ -266,7 +275,7 @@ export class Dibujo {
       g.beginPath(); g.moveTo(p[0], p[1] - 3); g.lineTo(p[0], y + 16);
       g.stroke(); g.save(); g.strokeStyle = color; g.lineWidth = 1.2; g.stroke(); g.restore();
       escribe(nombre, p[0], y - 6, f1, color);
-      escribe(detalle, p[0], y + 8, f2, '#dfe7ee');
+      escribe(detalle, p[0], y + 8, f2, pal.detalle);
     }
     g.strokeStyle = 'rgba(0,0,0,.8)'; g.lineWidth = 3.5;
     for (const t of textos) this.texto(...t);

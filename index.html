@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
-<meta name="theme-color" content="#0f1a20">
+<meta name="theme-color" content="#0b1216">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Visor de montaña</title>
@@ -15,6 +15,7 @@
 </head>
 <body>
 <video id="video" playsinline muted autoplay></video>
+<div id="tinte"></div>
 <canvas id="gl"></canvas>
 <canvas id="rotulos"></canvas>
 <div id="gestos"></div>
@@ -65,39 +66,46 @@
 <div id="visor" hidden>
   <header>
     <canvas id="cinta" aria-hidden="true"></canvas>
-    <span id="rumbo" class="dato"></span>
     <div id="estado">
-      <span id="gps" class="dato"></span>
-      <span id="brujula" class="dato"></span>
-      <span id="uv" class="dato"></span>
-      <span id="radar" class="dato"></span>
+      <div class="lado">
+        <p class="dato"><small id="gps-l">GPS</small><b id="gps"></b></p>
+        <p class="dato"><small>UV</small><b id="uv"></b></p>
+      </div>
+      <b id="rumbo"></b>
+      <div class="lado der">
+        <p class="dato"><small>Brújula</small><b id="brujula"></b></p>
+        <p class="dato"><small>Radar</small><b id="radar"></b></p>
+      </div>
     </div>
     <p id="aviso" role="status"></p>
     <div id="alerta" role="alert" hidden><p id="alerta-texto"></p><button id="alerta-cierra">Entendido</button></div>
   </header>
-  <div id="altitud" hidden>
-    <canvas id="altimetro" aria-hidden="true"></canvas>
-    <p id="cota"></p>
-    <p id="desnivel"></p>
-  </div>
+  <div id="altitud" hidden><canvas id="altimetro" aria-hidden="true"></canvas></div>
   <div id="mira" hidden></div>
   <footer>
-    <div id="ruta" hidden>
-      <p id="ruta-texto"></p>
-      <canvas id="ruta-perfil" aria-hidden="true"></canvas>
-      <input id="ruta-avance" type="range" min="0" max="1000" value="0" aria-label="Posición simulada en el track" hidden>
-    </div>
     <p id="ayuda" hidden></p>
     <div id="zoom" role="group" aria-label="Zoom para afinar el ajuste" hidden>
       <button value="1">1×</button><button value="2">2×</button><button value="4">4×</button>
     </div>
+    <div id="ruta" hidden>
+      <button id="casillas" aria-expanded="true" aria-controls="grafica">
+        <span id="dato1"><small></small><b></b><i></i></span>
+        <span id="dato2"><small></small><b></b><i></i></span>
+        <span id="dato3"><small></small><b></b><i></i></span>
+      </button>
+      <div id="grafica" hidden>
+        <canvas id="ruta-perfil" aria-hidden="true"></canvas>
+        <input id="ruta-avance" type="range" min="0" max="1000" value="0" aria-label="Posición simulada en el track" hidden>
+      </div>
+    </div>
     <nav>
-      <button id="ajustar" aria-pressed="false">Ajustar</button>
-      <button id="deshacer" hidden>Usar brújula</button>
-      <button id="mapa" aria-pressed="false">Mapa</button>
-      <button id="tiempo" aria-expanded="false" aria-controls="panel-tiempo">Tiempo</button>
-      <button id="capas" aria-expanded="false" aria-controls="panel">Capas</button>
-      <button id="salir">Salir</button>
+      <button id="ajustar" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v5M12 16v5M3 12h5M16 12h5M12 11v2"/></svg><span>Ajustar</span></button>
+      <button id="deshacer" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM15.5 8.5l-2 5-5 2 2-5Z"/></svg><span>Brújula</span></button>
+      <button id="mapa" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2ZM9 4v14M15 6v14"/></svg><span>Mapa</span></button>
+      <button id="tiempo" aria-expanded="false" aria-controls="panel-tiempo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 15a4 4 0 1 1 .8-7.9A5.5 5.5 0 0 1 18 9a3 3 0 0 1 0 6M13 12l-3 4.500h4l-3 4.500"/></svg><span>Tiempo</span></button>
+      <button id="tema" aria-label="Cambiar entre día, niebla y noche"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM12 3v18M12 8h7.500M12 12h9M12 16h7.500"/></svg><span>Día</span></button>
+      <button id="capas" aria-expanded="false" aria-controls="panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 4.500-9 4.500-9-4.500ZM3 12.500l9 4.500 9-4.500M3 16.500l9 4.500 9-4.500"/></svg><span>Capas</span></button>
+      <button id="salir"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9"/></svg><span>Salir</span></button>
     </nav>
     <p id="fuente">Elevación: Copernicus EU-DEM · Terrain Tiles (Mapzen, AWS)</p>
   </footer>
@@ -130,29 +138,43 @@
 
 <section id="panel" class="panel" hidden aria-label="Capas y opciones">
   <div class="cabecera"><h2>Capas y opciones</h2><button id="cerrar">Cerrar</button></div>
-  <label class="linea" id="fila-track" hidden><span>Track</span><input type="checkbox" id="o-track"></label>
-  <label class="linea"><span>Mapa del IGN</span><input type="checkbox" id="o-mapa"></label>
-  <label class="barra"><span>Opacidad del mapa <output id="v-mapa"></output></span>
-    <input type="range" id="o-mapa-op" min="10" max="100" step="5"></label>
-  <label class="linea"><span>Cumbres</span><input type="checkbox" id="o-cumbres"></label>
-  <label class="linea"><span>Collados y puertos</span><input type="checkbox" id="o-collados"></label>
-  <label class="linea"><span>Ríos y lagos <output id="v-aguas"></output></span><input type="checkbox" id="o-aguas"></label>
-  <label class="linea"><span>Crestas y horizonte</span><input type="checkbox" id="o-crestas"></label>
-  <label class="linea"><span>Curvas de nivel</span><input type="checkbox" id="o-curvas"></label>
-  <label class="linea"><span>Altitudes</span><input type="checkbox" id="o-altitudes"></label>
-  <label class="linea"><span>Corona de la brújula</span><input type="checkbox" id="o-corona"></label>
-  <label class="linea"><span>Regla de altitud</span><input type="checkbox" id="o-regla"></label>
-  <label class="linea"><span>Ahorro de batería</span><input type="checkbox" id="o-ahorro"></label>
-  <label class="linea"><span>Sonido en los avisos</span><input type="checkbox" id="o-sonido"></label>
-  <button id="descansa">Poner en reposo</button>
-  <p class="nota">Con el ahorro activado, el visor entra en reposo al llevar el móvil mirando al suelo. En reposo se apagan la cámara y el dibujo, pero sigue el track.</p>
+  <h3>Vista</h3>
+  <div id="o-tema" class="grupo" role="group" aria-label="Esquema de colores"><button value="dia">Día</button><button value="niebla">Niebla</button><button value="noche">Noche</button></div>
+  <p class="nota">En niebla se rellena el relieve que no se ve. Es una ayuda: no muestra cornisas, grietas ni cortados pequeños.</p>
+  <h3>Dibujo</h3>
+  <div class="dos">
+    <label class="linea"><span>Mapa del IGN</span><input type="checkbox" id="o-mapa"></label>
+    <label class="linea"><span>Crestas</span><input type="checkbox" id="o-crestas"></label>
+    <label class="linea"><span>Curvas de nivel</span><input type="checkbox" id="o-curvas"></label>
+    <label class="linea"><span>Altitudes</span><input type="checkbox" id="o-altitudes"></label>
+    <label class="linea"><span>Cumbres</span><input type="checkbox" id="o-cumbres"></label>
+    <label class="linea"><span>Collados</span><input type="checkbox" id="o-collados"></label>
+    <label class="linea"><span>Ríos y lagos</span><input type="checkbox" id="o-aguas"></label>
+    <label class="linea" id="fila-track" hidden><span>Track</span><input type="checkbox" id="o-track"></label>
+  </div>
+  <p class="nota"><output id="v-aguas"></output></p>
   <label class="linea"><span>Separación entre curvas</span>
     <select id="o-paso"><option value="20">20 m</option><option value="50">50 m</option><option value="100">100 m</option></select></label>
   <label class="linea"><span>Alcance</span>
     <select id="o-alcance"><option value="25000">25 km</option><option value="50000">50 km</option><option value="100000">100 km</option></select></label>
+  <label class="barra"><span>Opacidad del mapa <output id="v-mapa"></output></span>
+    <input type="range" id="o-mapa-op" min="10" max="100" step="5"></label>
   <label class="barra"><span>Opacidad del dibujo <output id="v-opacidad"></output></span>
     <input type="range" id="o-opacidad" min="20" max="100" step="5"></label>
-  <label class="barra"><span>Campo de visión de la cámara <output id="v-campo"></output></span>
+  <h3>Instrumentos</h3>
+  <div class="dos">
+    <label class="linea"><span>Corona</span><input type="checkbox" id="o-corona"></label>
+    <label class="linea"><span>Regla de altitud</span><input type="checkbox" id="o-regla"></label>
+    <label class="linea"><span>Gráfica</span><input type="checkbox" id="o-grafica"></label>
+    <label class="linea"><span>Sonido</span><input type="checkbox" id="o-sonido"></label>
+  </div>
+  <p class="nota">La gráfica también se abre y se cierra tocando los datos de desnivel. El sonido acompaña a los avisos.</p>
+  <h3>Batería</h3>
+  <label class="linea"><span>Ahorro de batería</span><input type="checkbox" id="o-ahorro"></label>
+  <button id="descansa">Poner en reposo</button>
+  <p class="nota">Con el ahorro activado, el visor entra en reposo al llevar el móvil mirando al suelo. En reposo se apagan la cámara y el dibujo, pero sigue el track.</p>
+  <h3>Cámara</h3>
+  <label class="barra"><span>Campo de visión <output id="v-campo"></output></span>
     <input type="range" id="o-campo" min="40" max="90" step="0.5"></label>
   <label class="barra"><span>Altura sobre el suelo <output id="v-altura"></output></span>
     <input type="range" id="o-altura" min="2" max="60" step="1"></label>

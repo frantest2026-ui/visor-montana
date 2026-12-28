@@ -1,0 +1,73 @@
+// Gráfica del desnivel: altitud según la distancia recorrida.
+import { miles } from './dibujo.js';
+import { pal } from './temas.js';
+
+export const MARGEN = { izq: 40, der: 10, arr: 9, aba: 15 };
+
+/** Paso redondo para que quepan como mucho «n» divisiones. */
+export function pasoRedondo(rango, n) {
+  const b = 10 ** Math.floor(Math.log10(rango / n));
+  return [1, 2, 5, 10].map(k => k * b).find(p => rango / p <= n);
+}
+
+/** Rango vertical con aire, y nunca tan corto que exagere un llano. */
+export function rangoAltitud(h) {
+  let min = Infinity, max = -Infinity;
+  for (const v of h) { if (v < min) min = v; if (v > max) max = v; }
+  const falta = Math.max(0, 60 - (max - min)) / 2, aire = (max - min + 2 * falta) * 0.08;
+  return [min - falta - aire, max + falta + aire];
+}
+
+/**
+ * «en(s)»: altitud a s metros del inicio; «largo»: longitud total;
+ * «avance»: posición actual o null; «cota»: {s, h} de la siguiente cota o null.
+ */
+export function pintaPerfil(c, { en, h, largo, avance, cota }) {
+  const g = c.getContext('2d'), k = Math.min(2, devicePixelRatio || 1), w = c.clientWidth, a = c.clientHeight;
+  if (c.width !== Math.round(w * k) || c.height !== Math.round(a * k)) { c.width = Math.round(w * k); c.height = Math.round(a * k); }
+  g.setTransform(k, 0, 0, k, 0, 0);
+  g.clearRect(0, 0, w, a);
+  if (!w || !(largo > 0)) return;
+  const { izq, der, arr, aba } = MARGEN, an = w - izq - der, al = a - arr - aba, [min, max] = rangoAltitud(h);
+  const X = s => izq + s / largo * an, Y = v => arr + (max - v) / (max - min) * al;
+  g.font = '10px ui-monospace, Menlo, monospace'; g.lineWidth = 1; g.lineJoin = 'round';
+
+  // Rejilla y escalas.
+  g.strokeStyle = pal.detalle; g.fillStyle = pal.detalle;
+  const pv = pasoRedondo(max - min, Math.max(2, Math.floor(al / 17)));
+  g.textAlign = 'right'; g.textBaseline = 'middle';
+  for (let v = Math.ceil(min / pv) * pv; v <= max; v += pv) {
+    g.globalAlpha = 0.2; g.beginPath(); g.moveTo(izq, Y(v)); g.lineTo(w - der, Y(v)); g.stroke();
+    g.globalAlpha = 0.85; g.fillText(miles(v), izq - 5, Y(v));
+  }
+  const ph = pasoRedondo(largo, Math.max(2, Math.floor(an / 52)));
+  g.textBaseline = 'alphabetic'; g.textAlign = 'center';
+  for (let s = ph; s < largo - ph * 0.15; s += ph) {
+    g.globalAlpha = 0.2; g.beginPath(); g.moveTo(X(s), arr); g.lineTo(X(s), arr + al); g.stroke();
+    g.globalAlpha = 0.85;
+    if (X(s) < w - der - 12) g.fillText(ph < 1000 ? `${Math.round(s)} m` : `${s / 1000} km`, X(s), a - 3);
+  }
+  g.globalAlpha = 1;
+
+  // Tres tramos: lo hecho, lo que falta hasta la siguiente cota y el resto.
+  const tramo = (s0, s1, col, relleno) => {
+    if (s1 <= s0) return;
+    const linea = new Path2D(), n = Math.max(1, Math.round(X(s1) - X(s0)));
+    for (let i = 0; i <= n; i++) { const s = s0 + (s1 - s0) * i / n; linea.lineTo(X(s), Y(en(s))); }
+    const area = new Path2D(linea);
+    area.lineTo(X(s1), arr + al); area.lineTo(X(s0), arr + al); area.closePath();
+    g.globalAlpha = relleno; g.fillStyle = col; g.fill(area);
+    g.globalAlpha = 1; g.strokeStyle = col; g.lineWidth = 1.8; g.stroke(linea);
+  };
+  const s = avance ?? 0, sc = cota ? cota.s : s;
+  tramo(0, s, pal.hecho, 0.22); tramo(s, sc, pal.cota, 0.38); tramo(sc, largo, pal.track, 0.24);
+  if (cota) {
+    const x = X(sc), y = Y(cota.h);
+    g.fillStyle = pal.cota; g.fill(new Path2D(`M${x} ${y - 3} l-4 -6 h8Z`));
+  }
+  if (avance === null) return;
+  const x = X(s), y = Y(en(s));
+  g.strokeStyle = pal.acento; g.lineWidth = 1; g.beginPath(); g.moveTo(x, arr - 5); g.lineTo(x, arr + al); g.stroke();
+  g.beginPath(); g.arc(x, y, 3.6, 0, 7); g.fillStyle = pal.acento; g.fill();
+  g.strokeStyle = 'rgba(0,0,0,.8)'; g.lineWidth = 1.4; g.stroke();
+}

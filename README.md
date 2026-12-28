@@ -19,6 +19,8 @@ La guía del proyecto y sus fases están en [CLAUDE.md](CLAUDE.md). Están escri
 - `js/nombres.js`: elige los nombres visibles y su importancia, según lo aislada que esté cada cumbre.
 - `js/track.js`: lee el GPX y calcula avance, desnivel y desvío. El track se guarda solo en el navegador.
 - `js/cinta.js`: corona de grados de la brújula, a la misma escala que el paisaje.
+- `js/temas.js`: colores del dibujo en día, niebla y noche; los de la interfaz son variables de `css/estilo.css`. Un color nuevo debe definirse en los tres.
+- `js/perfil.js`: gráfica del desnivel.
 - `js/altimetro.js`: regla de altitud y desnivel andado. La siguiente cota (altos y bajos separados al menos 30 m) la calcula `js/track.js`.
 - `js/meteo.js`: cálculos del tiempo (UV, previsión, lectura del radar, movimiento de la lluvia y cuándo repetir avisos). `js/tiempo.js` descarga y `js/panelmeteo.js` redacta y muestra.
 - `js/zonas.js`: qué necesita cada zona y su descarga. Cada zona es una caché `zona-…` del navegador. `js/almacen.js` busca primero en lo guardado y después en la red.
