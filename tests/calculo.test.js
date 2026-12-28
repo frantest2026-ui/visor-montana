@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { deflateSync } from 'node:zlib';
 import { caida, diferencia, distanciaRumbo, proyector, teselaX, teselaY, RAD } from '../js/geo.js';
 import { leePNG, leeTerrarium } from '../js/png.js';
+import { leeGeoTIFF } from '../js/tiff.js';
 import { Elevacion, construyeMalla, N_AZ } from '../js/terreno.js';
 import { baseDesdeAngulos, baseMirando, corrige, elevacionDe, ladeoDe, rumboDe, Orientacion } from '../js/orientacion.js';
 
@@ -150,4 +151,55 @@ test('Android: con y sin evento relativo', () => {
   const s = new Orientacion();
   s.absoluto({ alpha: 300, beta: 80, gamma: 0 }, 0, 0);
   angulo(rumboDe(s.actual()), 60, 1e-6);
+});
+
+/** GeoTIFF como los del IGN: 16 bits con signo, una fila por tira. */
+function tiff(ancho, alto, oeste, norte, paso, valores) {
+  const n = 9, extra = 8 + 2 + n * 12 + 4, datos = extra + alto * 8 + 72, b = Buffer.alloc(datos + ancho * alto * 2);
+  b.write('II'); b.writeUInt16LE(42, 2); b.writeUInt32LE(8, 4); b.writeUInt16LE(n, 8);
+  const esc = extra + alto * 8;
+  [[256, 3, 1, ancho], [257, 3, 1, alto], [258, 3, 1, 16], [259, 3, 1, 1], [273, 4, alto, extra],
+    [279, 4, alto, extra + alto * 4], [339, 3, 1, 2], [33550, 12, 3, esc], [33922, 12, 6, esc + 24]].forEach(([t, ty, c, v], i) => {
+    const p = 10 + i * 12;
+    b.writeUInt16LE(t, p); b.writeUInt16LE(ty, p + 2); b.writeUInt32LE(c, p + 4); b.writeUInt32LE(v, p + 8);
+  });
+  for (let f = 0; f < alto; f++) { b.writeUInt32LE(datos + f * ancho * 2, extra + f * 4); b.writeUInt32LE(ancho * 2, extra + alto * 4 + f * 4); }
+  [paso, paso, 0, 0, 0, 0, oeste, norte, 0].forEach((x, i) => b.writeDoubleLE(x, esc + i * 8));
+  valores.forEach((x, i) => b.writeInt16LE(x, datos + i * 2));
+  return b.buffer.slice(b.byteOffset, b.byteOffset + b.length);
+}
+
+test('GeoTIFF: valores, posición y huecos', () => {
+  const t = leeGeoTIFF(tiff(3, 2, -4, 41, 0.5, [100, 200, 0, 300, 400, -3]));
+  assert.deepEqual([...t.m], [100, 200, NaN, 300, 400, 0]);
+  const v = new Elevacion().enNivel(t, 40.5, -3.5); // centro de las cuatro primeras celdas
+  cerca(v, 250, 1e-6);
+});
+
+test('la elevación oficial manda cerca, y los huecos caen en la reserva', async () => {
+  const e = inventada(() => 500);
+  e.bajaIGN = async (s, n, o, es) => {
+    const w = 200, dx = (es - o) / w, dy = (n - s) / w;
+    // Mitad este sin dato, como al otro lado de la frontera.
+    return { w, h: w, dx, dy, oeste: o, norte: n, m: Float32Array.from({ length: w * w }, (_, i) => i % w > 150 ? NaN : 600) };
+  };
+  await e.carga(42, -1, 20000);
+  const p = { lat: 42, lon: -1, alcance: 20000, alturaOjo: 2 };
+  assert.equal(construyeMalla(e, p).suelo, 500);
+  await e.cargaOficial(42, -1);
+  const m = construyeMalla(e, p);
+  assert.equal(m.oficial, true); assert.equal(m.suelo, 600);
+  cerca(e.altitud(42, -0.93, 6000), 500, 1e-3);
+  cerca(e.altitud(42, -1.2, 16000), 500, 1e-3);
+  assert.equal(e.tieneOficial(42.05, -1), false);
+});
+
+test('una loma inmediata no tapa el paisaje', async () => {
+  const [l] = proyector(42, -1)(0, 45, []), [c, cl] = proyector(42, -1)(0, 6000, []);
+  const e = inventada((la, lo) => 500 + 8 * Math.exp(-(((la - l) * 111000 / 15) ** 2))
+    + 400 * Math.exp(-((distanciaRumbo(la, lo, c, cl).d / 800) ** 2)));
+  await e.carga(42, -1, 20000);
+  const m = construyeMalla(e, { lat: 42, lon: -1, alcance: 20000, alturaOjo: 2 });
+  cerca(m.horizonte[0], 0.066, 0.004);
+  for (let k = 0; k < m.vert.length && Math.hypot(m.vert[k], m.vert[k + 2]) < 99; k += 5) assert.ok(m.vert[k + 1] < 0);
 });

@@ -1,6 +1,7 @@
 // Descarga de la elevación y construcción de la malla que rodea al observador.
-import { RAD, caida, proyector, teselaX, teselaY, normaliza360 } from './geo.js';
+import { RAD, caida, distanciaRumbo, proyector, teselaX, teselaY, normaliza360 } from './geo.js';
 import { leeTerrarium } from './png.js';
+import { leeGeoTIFF } from './tiff.js';
 
 const T = 256;
 const ORIGEN = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium';
@@ -9,6 +10,11 @@ const ORIGEN = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium';
 const NIVELES = [
   { z: 12, r: 8000 }, { z: 11, r: 25000 }, { z: 10, r: 50000 }, { z: 9, r: 105000 },
 ];
+
+// Elevación oficial (MDT25 del IGN) para lo más cercano. Se baja un poco más de lo que
+// se usa, para poder caminar un rato sin volver a pedirla.
+const IGN = 'https://servicios.idee.es/wcs-inspire/mdt?SERVICE=WCS&VERSION=2.0.1&REQUEST=GetCoverage&COVERAGEID=Elevacion4258_25&FORMAT=image/tiff';
+const R_OFICIAL = 8000, MARGEN_OFICIAL = 1000;
 
 export const N_AZ = 1440; // un rayo cada 0,25°
 export const FLOTANTES = 5; // x, y, z, altitud, sombreado
@@ -27,9 +33,18 @@ async function bajaTesela(z, x, y) {
   }
 }
 
+async function bajaOficial(s, n, o, e) {
+  const r = await fetch(`${IGN}&SUBSET=Lat(${s.toFixed(5)},${n.toFixed(5)})&SUBSET=Long(${o.toFixed(5)},${e.toFixed(5)})`,
+    { signal: AbortSignal.timeout?.(25000) });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return leeGeoTIFF(await r.arrayBuffer());
+}
+
 export class Elevacion {
-  constructor(baja = bajaTesela) {
+  constructor(baja = bajaTesela, bajaIGN = bajaOficial) {
     this.baja = baja;
+    this.bajaIGN = bajaIGN;
+    this.oficial = null;
     this.cache = new Map();
     this.niveles = [];
   }
@@ -78,9 +93,25 @@ export class Elevacion {
     return { total: usadas.size, fallos };
   }
 
+  /** ¿La elevación oficial descargada sirve para este punto? */
+  tieneOficial(lat, lon) {
+    const o = this.oficial;
+    return !!o && distanciaRumbo(o.lat, o.lon, lat, lon).d < MARGEN_OFICIAL;
+  }
+
+  /** Descarga la elevación oficial alrededor. Falla fuera de España o si el IGN no responde. */
+  async cargaOficial(lat, lon) {
+    const dLat = (R_OFICIAL + MARGEN_OFICIAL) / 111000, dLon = dLat / Math.cos(lat * RAD);
+    const n = await this.bajaIGN(lat - dLat, lat + dLat, lon - dLon, lon + dLon);
+    const o = { ...n, lat, lon, r: R_OFICIAL };
+    if (Number.isNaN(this.enNivel(o, lat, lon))) throw new Error('Sin elevación oficial en este punto');
+    this.oficial = o;
+  }
+
   /** Altitud en un nivel, interpolada. NaN si falta el dato. */
   enNivel(n, lat, lon) {
-    const x = (teselaX(lon, n.z) - n.x0) * T - 0.5, y = (teselaY(lat, n.z) - n.y0) * T - 0.5;
+    const x = (n.dx ? (lon - n.oeste) / n.dx : (teselaX(lon, n.z) - n.x0) * T) - 0.5;
+    const y = (n.dx ? (n.norte - lat) / n.dy : (teselaY(lat, n.z) - n.y0) * T) - 0.5;
     const i = Math.floor(x), j = Math.floor(y);
     if (i < 0 || j < 0 || i >= n.w - 1 || j >= n.h - 1) return NaN;
     const u = x - i, v = y - j, k = j * n.w + i, m = n.m;
@@ -89,7 +120,7 @@ export class Elevacion {
 
   /** Altitud a una distancia dada del observador; mezcla niveles para no crear escalones. */
   altitud(lat, lon, d) {
-    const ns = this.niveles;
+    const ns = this.capas;
     for (let i = 0; i < ns.length; i++) {
       const n = ns[i];
       if (d > n.r) continue;
@@ -106,9 +137,13 @@ export class Elevacion {
   }
 }
 
+// A menos distancia, el error del GPS y de la malla pesa más que el propio relieve:
+// una loma mal situada taparía todo el paisaje. Ese terreno no oculta nada.
+const CERCA = 100;
+
 function anillos(alcance, minimo, razon) {
   const r = [];
-  for (let d = 20; d < alcance; d += Math.max(minimo, d * razon)) r.push(d);
+  for (let d = CERCA; d < alcance; d += Math.max(minimo, d * razon)) r.push(d);
   r.push(alcance);
   return Float64Array.from(r);
 }
@@ -118,6 +153,8 @@ function anillos(alcance, minimo, razon) {
  * La altura ya incluye la curvatura terrestre y la refracción.
  */
 export function construyeMalla(elev, { lat, lon, alcance, alturaOjo }) {
+  const oficial = elev.tieneOficial(lat, lon);
+  elev.capas = oficial ? [elev.oficial, ...elev.niveles] : elev.niveles;
   const suelo = elev.altitud(lat, lon, 0);
   if (suelo !== suelo) throw new Error('No hay datos de elevación en este punto');
   const ojo = suelo + alturaOjo;
@@ -127,7 +164,7 @@ export function construyeMalla(elev, { lat, lon, alcance, alturaOjo }) {
     return elev.altitud(ll[0], ll[1], d);
   };
 
-  const ds = Float64Array.of(1, 5, 11, ...anillos(alcance, 12, 0.012)), nr = ds.length, F = FLOTANTES;
+  const ds = Float64Array.of(1, 8, 25, 60, ...anillos(alcance, 12, 0.012)), nr = ds.length, F = FLOTANTES;
   const vert = new Float32Array((N_AZ + 1) * nr * F);
   for (let a = 0; a <= N_AZ; a++) {
     const az = (a % N_AZ) / N_AZ * 2 * Math.PI, sn = Math.sin(az), cs = Math.cos(az);
@@ -137,6 +174,15 @@ export function construyeMalla(elev, { lat, lon, alcance, alturaOjo }) {
       vert[k + 1] = h - caida(d) - ojo;
       vert[k + 2] = -d * cs;
       vert[k + 3] = h;
+    }
+  }
+  // El suelo inmediato se dibuja, como mucho, a ras de la línea entre los pies y los 100 m.
+  const nc = ds.indexOf(CERCA);
+  for (let a = 0; a <= N_AZ; a++) {
+    const yc = vert[(a * nr + nc) * F + 1];
+    for (let r = 0; r < nc; r++) {
+      const k = (a * nr + r) * F + 1;
+      vert[k] = Math.min(vert[k], -alturaOjo + (yc + alturaOjo) * ds[r] / CERCA);
     }
   }
   // Sombreado con luz del noroeste, para el modo de demostración.
@@ -162,7 +208,7 @@ export function construyeMalla(elev, { lat, lon, alcance, alturaOjo }) {
   }
 
   const { crestas, inicio, horizonte, etiquetas } = analiza(muestra, ojo, alcance);
-  return { vert, ind, crestas, inicio, horizonte, etiquetas, suelo, ojo };
+  return { vert, ind, crestas, inicio, horizonte, etiquetas, suelo, ojo, oficial };
 }
 
 /** Recorre cada rayo hacia fuera y anota qué se ve: crestas, horizonte y puntos con altitud. */

@@ -56,6 +56,7 @@ obrero.onmessage = ({ data }) => {
   }
   estado(); pide();
 };
+const RESERVA = 'Copernicus EU-DEM · Terrain Tiles (Mapzen, AWS)';
 
 function pideMalla(lat, lon) {
   observador = { lat, lon };
@@ -245,6 +246,7 @@ function estado() {
   const b = base();
   const r = b ? Math.round(rumboDe(b)) % 360 : 0;
   pon('rumbo', b ? `${PUNTOS[Math.round(r / 45) % 8]} ${r}°` : '');
+  pon('fuente', infoMalla?.oficial ? `Elevación: MDT25 CC BY 4.0 ign.es (hasta 8 km) · ${RESERVA}` : `Elevación: ${RESERVA}`);
   const alt = infoMalla ? metros(infoMalla.suelo) : '';
   let aviso = '';
   if (modo === 'demo') {
