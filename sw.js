@@ -2,12 +2,13 @@
 // La lista la escribe herramientas/version.js: cada archivo va con su huella, y así
 // nunca se mezclan archivos de dos versiones distintas.
 const ARCHIVOS = {
-  'index.html': 'sha256-kdWnPfS0jOikpvCbt3Ef+xmmOiHRSW9e7Y5fCDtqZcc=',
+  'index.html': 'sha256-HOLxh0Nv1LEKMxGJnwVFykjU2X1HU2zOKuhOxc5K7sg=',
   'manifest.webmanifest': 'sha256-Lj64J9pao1UI9j9diZIlx5CnTMigU5fYYpQuswhgqbA=',
-  'css/estilo.css': 'sha256-NFYauCoLCZ+PVRr9pdi7jhDBqflbl4xUztSAsJUqk7M=',
+  'css/estilo.css': 'sha256-SX05hlhH3Dge7ENTInfVaLMf9JjfMWf/I8ulBNViRX8=',
   'datos/nombres/indice.json': 'sha256-MOgcGGPTIusBCMGwmDJfDtkaayKp9wKZyCzvc0OpEJg=',
   'js/almacen.js': 'sha256-HFnWQf7E2Ip8538JHwy+GlT6mNN1LU636AUYHvRWF/4=',
-  'js/app.js': 'sha256-+CgcaPxHKOwJBShwZbpSwJWE3QJeCjTB5p3QSjZqBvk=',
+  'js/app.js': 'sha256-Gbww06o7TDisJxK6tmKhJn0T8Zxv0oWBFjsBe+hTF5A=',
+  'js/cinta.js': 'sha256-siF3eHivNV88d7r9GsqJQWbZV6IBAXiqsk5MqYwbk+E=',
   'js/dibujo.js': 'sha256-Wh62yszt691nNUY9uphCRSUvBZ5SNfXpByZdK/5ydRE=',
   'js/geo.js': 'sha256-SQbt8nYV7fHXQr+TvTxrO5EsUucsOW8u+odFJOt/Ct0=',
   'js/mapa.js': 'sha256-v6bvBWaGSV6ue8CMutc+F/5qS/fyCTMiCFZcqUeiTtg=',

@@ -1,6 +1,7 @@
 import { RAD, distanciaRumbo, normaliza360 } from './geo.js';
 import { Orientacion, baseMirando, corrige, elevacionDe, rumboDe } from './orientacion.js';
 import { Dibujo, distancia, metros } from './dibujo.js';
+import { PUNTOS, pintaCinta } from './cinta.js';
 import { Track, leeGPX } from './track.js';
 import { preparaZonas } from './panelzonas.js';
 
@@ -13,7 +14,7 @@ const LUGARES = [
 ];
 
 // ---------- Opciones ----------
-const opciones = { crestas: true, curvas: true, altitudes: true, cumbres: true, collados: true, aguas: true, track: true, mapa: false, mapaOpacidad: 60, paso: 50, alcance: 50000, ahorro: true, sonido: true, opacidad: 90, campo: 65, altura: 2 };
+const opciones = { crestas: true, curvas: true, altitudes: true, cumbres: true, collados: true, aguas: true, track: true, corona: true, mapa: false, mapaOpacidad: 60, paso: 50, alcance: 50000, ahorro: true, sonido: true, opacidad: 90, campo: 65, altura: 2 };
 try {
   const g = JSON.parse(localStorage.getItem('visor-opciones') || '{}');
   for (const k in opciones) if (typeof g[k] === typeof opciones[k]) opciones[k] = g[k];
@@ -417,6 +418,7 @@ function cuadro(t) {
   if (!pendiente && b && ultimaBase && Math.max(gira(b.fwd, ultimaBase.fwd), gira(b.up, ultimaBase.up)) < 0.0004 / zoom) { movido = false; return; }
   pendiente = movido = false;
   tDibujo = t; ultimaBase = b;
+  ponRumbo(b);
   if (!b) { dibujo.limpia(); return; }
   dibujo.pinta(b, focal(), {
     ...opciones, relieve: modo === 'demo', avance: lugarTrack?.tocado ? lugarTrack.avance : null,
@@ -441,18 +443,24 @@ function ponMapa(si) {
   estado(); pide();
 }
 
-const PUNTOS = ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'];
 function pon(id, texto, mal = false) {
   const e = $(id);
   if (e.textContent !== texto) e.textContent = texto;
   e.classList.toggle('mal', mal);
 }
 
+/** Rumbo en cifras y, si se pide, la corona girada hasta él. */
+function ponRumbo(b, corona = true) {
+  const r = b ? Math.round(rumboDe(b)) % 360 : 0;
+  // Sin un norte fiable, el rumbo se marca como dudoso.
+  pon('rumbo', b ? `${PUNTOS[Math.round(r / 45) % 8]} ${r}°` : '', modo === 'camara' && !orient.fijo && !orient.fino);
+  if (corona && opciones.corona) pintaCinta($('cinta'), b && { rumbo: rumboDe(b), el: elevacionDe(b) }, focal());
+}
+
 function estado() {
   if (!modo) return;
   const b = base();
-  const r = b ? Math.round(rumboDe(b)) % 360 : 0;
-  pon('rumbo', b ? `${PUNTOS[Math.round(r / 45) % 8]} ${r}°` : '');
+  ponRumbo(b, false);
   const ign = [infoMalla?.oficial && 'MDT25', opciones.mapa && 'MTN', (opciones.cumbres || opciones.collados || opciones.aguas) && 'NGBE', opciones.aguas && 'IGR Hidrografía'].filter(Boolean);
   pon('fuente', `${ign.length ? ign.join(', ') + ' CC BY 4.0 ign.es · ' : ''}${RESERVA}`);
   const alt = infoMalla ? metros(infoMalla.suelo) : '';
@@ -590,6 +598,9 @@ function preparaPanel() {
     $('o-' + k).checked = opciones[k];
     $('o-' + k).onchange = e => { opciones[k] = e.target.checked; guarda(); pide(); if (k === 'aguas' && opciones.aguas) rehazMalla(); };
   }
+  const corona = () => { $('cinta').hidden = !opciones.corona; };
+  $('o-corona').checked = opciones.corona; corona();
+  $('o-corona').onchange = e => { opciones.corona = e.target.checked; corona(); guarda(); pide(); };
   $('o-track').checked = opciones.track;
   $('o-track').onchange = e => { opciones.track = e.target.checked; guarda(); pintaRuta(); pide(); };
   for (const k of ['ahorro', 'sonido']) {

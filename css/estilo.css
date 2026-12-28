@@ -38,6 +38,8 @@ h2 { font-size: 17px; }
 
 #visor { position: fixed; inset: 0; pointer-events: none; }
 header { position: absolute; top: calc(10px + var(--sa)); left: calc(10px + var(--sl)); right: calc(10px + var(--sr)); display: grid; gap: 8px; justify-items: center; }
+#cinta { width: 100%; height: 50px; margin-bottom: -6px; }
+#rumbo { font-size: 18px; font-weight: 700; padding: 3px 12px; }
 #estado { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
 .dato, #aviso, #ayuda { background: var(--panel); border-radius: 9px; padding: 5px 10px; font-size: 13px; font-variant-numeric: tabular-nums; }
 .dato:empty, #aviso:empty { display: none; }
@@ -54,6 +56,7 @@ footer { position: absolute; bottom: calc(8px + var(--sb)); left: calc(10px + va
 nav { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; pointer-events: auto; }
 #zoom { display: flex; gap: 8px; pointer-events: auto; }
 #zoom button { min-width: 58px; padding: 8px 10px; }
+@media (max-height: 480px) { header { gap: 5px; } #rumbo { font-size: 15px; } }
 @media (max-height: 480px) { #zoom { position: absolute; right: 0; bottom: 0; flex-direction: column; } }
 #fuente { font-size: 11px; color: #fff; text-shadow: 0 0 3px #000, 0 0 3px #000; text-align: center; }
 

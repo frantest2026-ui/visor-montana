@@ -18,6 +18,7 @@ La guía del proyecto y sus fases están en [CLAUDE.md](CLAUDE.md). Están escri
 - `js/orientacion.js`: el giroscopio da el movimiento y la brújula solo marca el norte. Tras un ajuste manual la brújula deja de corregir, hasta pulsar «Usar brújula». El zoom de «Ajustar» (2× y 4×) amplía a la vez la cámara y el dibujo, y se quita al terminar.
 - `js/nombres.js`: elige los nombres visibles y su importancia, según lo aislada que esté cada cumbre.
 - `js/track.js`: lee el GPX y calcula avance, desnivel y desvío. El track se guarda solo en el navegador.
+- `js/cinta.js`: corona de grados de la brújula, a la misma escala que el paisaje.
 - `js/zonas.js`: qué necesita cada zona y su descarga. Cada zona es una caché `zona-…` del navegador. `js/almacen.js` busca primero en lo guardado y después en la red.
 - `sw.js`: guarda la propia web para abrirla sin red.
 - `js/mapa.js`: mapa del IGN como textura, en tres niveles de detalle: hasta unos 2,5, 10 y 40 km.

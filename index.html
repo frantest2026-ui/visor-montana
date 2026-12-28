@@ -64,8 +64,9 @@
 
 <div id="visor" hidden>
   <header>
+    <canvas id="cinta" aria-hidden="true"></canvas>
+    <span id="rumbo" class="dato"></span>
     <div id="estado">
-      <span id="rumbo" class="dato"></span>
       <span id="gps" class="dato"></span>
       <span id="brujula" class="dato"></span>
     </div>
@@ -111,6 +112,7 @@
   <label class="linea"><span>Crestas y horizonte</span><input type="checkbox" id="o-crestas"></label>
   <label class="linea"><span>Curvas de nivel</span><input type="checkbox" id="o-curvas"></label>
   <label class="linea"><span>Altitudes</span><input type="checkbox" id="o-altitudes"></label>
+  <label class="linea"><span>Corona de la brújula</span><input type="checkbox" id="o-corona"></label>
   <label class="linea"><span>Ahorro de batería</span><input type="checkbox" id="o-ahorro"></label>
   <label class="linea"><span>Sonido al desviarse del track</span><input type="checkbox" id="o-sonido"></label>
   <button id="descansa">Poner en reposo</button>
