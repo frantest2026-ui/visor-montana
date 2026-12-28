@@ -5,7 +5,7 @@ import { distanciaRumbo } from './geo.js';
 import * as zonas from './zonas.js';
 
 const $ = id => document.getElementById(id);
-const NOMBRES = { todo: 'todo', elevacion: 'relieve', ign: 'relieve de detalle', nombres: 'nombres', rios: 'ríos', mapa: 'mapa' };
+const NOMBRES = { todo: 'todo', elevacion: 'relieve', ign: 'relieve de detalle', nombres: 'nombres', rios: 'ríos', aludes: 'zonas de aludes', mapa: 'mapa' };
 const tam = b => b < 1e6 ? '<1 MB' : Math.round(b / 1e6) + ' MB';
 
 /** «dame» ofrece {track(), lugares, leeCoordenadas(texto), alcance()}. */

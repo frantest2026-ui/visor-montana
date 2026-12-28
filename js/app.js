@@ -1,10 +1,13 @@
-import { RAD, distanciaRumbo, normaliza360 } from './geo.js';
+import { RAD, distanciaRumbo, normaliza360, teselaX, teselaY } from './geo.js';
 import { Orientacion, baseMirando, corrige, elevacionDe, rumboDe } from './orientacion.js';
 import { Dibujo, distancia, metros, miles } from './dibujo.js';
 import { PUNTOS, pintaCinta } from './cinta.js';
 import { Desnivel, pintaAltimetro } from './altimetro.js';
 import { pintaPerfil } from './perfil.js';
-import { TEMAS, ponPaleta } from './temas.js';
+import { boletines, conCartografia, resumenTrack, tramoDe, urlAludes } from './aludes.js';
+import { pintadoEn } from './mapa.js';
+import { Repeticion } from './meteo.js';
+import { TEMAS, pal, ponPaleta } from './temas.js';
 import { preparaTiempo } from './panelmeteo.js';
 import { Track, leeGPX } from './track.js';
 import { preparaZonas } from './panelzonas.js';
@@ -18,7 +21,7 @@ const LUGARES = [
 ];
 
 // ---------- Opciones ----------
-const opciones = { crestas: true, curvas: true, altitudes: true, cumbres: true, collados: true, aguas: true, track: true, corona: true, regla: true, tormentas: true, avisoUV: 8, grafica: true, tema: 'dia', mapa: false, mapaOpacidad: 60, paso: 50, alcance: 50000, ahorro: true, sonido: true, opacidad: 90, campo: 65, altura: 2 };
+const opciones = { crestas: true, curvas: true, altitudes: true, cumbres: true, collados: true, aguas: true, track: true, corona: true, regla: true, tormentas: true, avisoUV: 8, grafica: true, tema: 'dia', pendiente: false, aludes: false, mapa: false, mapaOpacidad: 60, paso: 50, alcance: 50000, ahorro: true, sonido: true, opacidad: 90, campo: 65, altura: 2 };
 try {
   const g = JSON.parse(localStorage.getItem('visor-opciones') || '{}');
   for (const k in opciones) if (typeof g[k] === typeof opciones[k]) opciones[k] = g[k];
@@ -56,6 +59,12 @@ obrero.onmessage = ({ data }) => {
   if (data.tipo === 'track') {
     if (!track || data.version !== versionTrack) return;
     dibujo.ponTrack(data);
+    if (data.pend) {
+      // Lo ya comprobado al pasar por otros sitios se conserva.
+      if (pendTrack) data.pend.forEach((g, i) => { if (g === g) pendTrack[i] = g; });
+      else pendTrack = data.pend;
+      pintaRuta(); pintaAludes();
+    }
     if (!track.conAltitud) {
       if (data.alturas) track.ponAlturas(data.alturas);
       pintaRuta();
@@ -86,6 +95,7 @@ obrero.onmessage = ({ data }) => {
       pintaRuta();
       dibujo.sube(data);
       if (opciones.mapa) dibujo.mapa.centra(data.lat, data.lon);
+      cambiaAludes();
     }
   }
   estado(); pide();
@@ -99,7 +109,7 @@ function pideMalla(lat, lon) {
   observador = { lat, lon };
   cargando = true; tReintento = 0; errorCarga = '';
   textoCarga ||= 'Preparando el relieve…';
-  obrero.postMessage({ id: ++peticion, lat, lon, alcance: opciones.alcance, alturaOjo: opciones.altura, rios: opciones.aguas });
+  obrero.postMessage({ id: ++peticion, lat, lon, alcance: opciones.alcance, alturaOjo: opciones.altura, rios: opciones.aguas, pendiente: opciones.pendiente });
   estado();
 }
 const rehazMalla = () => observador && pideMalla(observador.lat, observador.lon);
@@ -220,7 +230,7 @@ function entra(m) {
   $('inicio').hidden = true; $('visor').hidden = false;
   $('ajustar').hidden = m === 'demo';
   ponAjuste(false);
-  pintaRuta();
+  pintaRuta(); pintaAludes();
   dibujo.mide();
 }
 
@@ -318,6 +328,7 @@ function base() {
 
 // ---------- Track ----------
 let track = null, versionTrack = 0, panelZonas = null;
+let pendTrack = null;    // pendiente del terreno a lo largo del track
 let lugarTrack = null;   // última posición sobre el track
 let recorre = false;     // demostración que recorre el track
 
@@ -327,7 +338,7 @@ function mandaTrack() {
 }
 
 function ponTrack(nuevo) {
-  track = nuevo; versionTrack++; lugarTrack = null;
+  track = nuevo; versionTrack++; lugarTrack = null; pendTrack = null;
   dibujo?.ponTrack(null);
   mandaTrack();
   const hay = !!track;
@@ -442,7 +453,7 @@ function pintaRuta() {
   if (!$('altitud').hidden) pintaAltimetro($('altimetro'), h, cota);
   if ($('grafica').hidden) return;
   pintaPerfil($('ruta-perfil'), perfil
-    ? { en: x => track.en(perfil, x), h: perfil, largo: track.largo, avance: l?.tocado ? l.avance : null, cota: sig && { s: s + sig.d, h: sig.h } }
+    ? { en: x => track.en(perfil, x), h: perfil, largo: track.largo, avance: l?.tocado ? l.avance : null, cota: sig && { s: s + sig.d, h: sig.h }, pend: opciones.pendiente ? pendTrack : null }
     : { en: x => andado.en(x), h: andado.h, largo: andado.largo, avance: andado.largo, cota: null });
 }
 
@@ -450,16 +461,72 @@ function pintaRuta() {
 function colocaAltitud() {
   const e = $('altitud'), c = $('altimetro');
   const arriba = $('estado').getBoundingClientRect().bottom + 6, abajo = $('visor').lastElementChild.getBoundingClientRect().top - 6;
-  const alto = Math.min(220, abajo - arriba);
+  const alto = Math.min(220, abajo - arriba), y = $('leyenda');
+  if (!y.hidden) y.style.top = Math.round(Math.max(arriba, (arriba + abajo - y.offsetHeight) / 2)) + 'px';
   e.hidden = !opciones.regla || !infoMalla || alto < 80;
   if (e.hidden) return;
   c.style.height = alto + 'px';
   e.style.top = Math.round((arriba + abajo - alto) / 2) + 'px';
 }
+// ---------- Aludes ----------
+let zonaAlud = null, consulta = 0;   // 'dentro', 'fuera', 'sin datos', 'fallo' o null mientras se consulta
+const avisoAlud = new Repeticion();
+
+/** Capa oficial alrededor del último punto, y si ese punto está dentro de una zona. */
+async function cambiaAludes() {
+  const m = infoMalla, n = ++consulta;
+  zonaAlud = null;
+  if (opciones.aludes && m) {
+    dibujo.aludes.centra(m.lat, m.lon);
+    if (!conCartografia(m.lat, m.lon)) zonaAlud = 'sin datos';
+    else {
+      const x = teselaX(m.lon, 14), y = teselaY(m.lat, 14), u = urlAludes(14, Math.floor(x), Math.floor(y));
+      const r = u ? await pintadoEn(u, x % 1, y % 1).then(v => v ? 'dentro' : 'fuera', () => 'fallo') : 'fuera';
+      if (n !== consulta) return;
+      zonaAlud = r;
+      if (r === 'dentro' && modo === 'camara' && avisoAlud.toca(1, 3600000, Date.now())) {
+        meteo.avisa('alud', 'Estás en una zona de aludes cartografiada por el ICGC. El peligro de hoy depende de la nieve: conviene consultar el boletín.', false);
+      }
+    }
+  }
+  pintaAludes();
+}
+
+function pintaAludes() {
+  const p = opciones.pendiente, a = opciones.aludes, m = infoMalla, l = [];
+  $('leyenda').hidden = !m || ajustando || !(p || a);
+  $('ley-pend').hidden = !p; $('ley-alud').hidden = !a;
+  [...$('ley-pend').querySelectorAll('i')].forEach((e, i) => e.style.setProperty('--c', pal.pend[3 - i]));
+  $('ley-alud').querySelector('i').style.setProperty('--c', pal.alud);
+  const g = p && m?.pendAqui >= 0 ? Math.round(m.pendAqui) : null;
+  $('pend-aqui').textContent = g === null ? '' : `aquí ${g}°`;
+  $('pend-aqui').style.color = g !== null && tramoDe(g) >= 0 ? 'var(--mal)' : '';
+  $('alud-aqui').textContent = { dentro: 'ICGC\ndentro', fuera: 'ICGC', 'sin datos': 'aquí\nsin datos', fallo: 'sin\nrespuesta' }[zonaAlud] || '···';
+  $('alud-aqui').style.color = zonaAlud === 'fuera' ? '' : 'var(--mal)';
+  if (g !== null) l.push(`Pendiente donde estás: unos ${g}°${m.oficial ? '' : ', con el relieve menos preciso'}.`);
+  if (p && track && pendTrack) {
+    const r = resumenTrack(pendTrack);
+    if (r.conocido) l.push(`Track: ${r.inclinado ? `${distancia(r.inclinado)} sobre terreno de 30° o más, con un máximo de ${Math.round(r.max)}°` : 'ningún tramo llega a 30° en este relieve'}. Comprobados ${km(r.conocido)} de ${km(track.largo)}, los que han quedado a menos de 8 km.`);
+  }
+  if (a && m) l.push({
+    dentro: 'Estás dentro de una zona de aludes cartografiada.',
+    fuera: 'No estás dentro de una zona cartografiada. No significa que no pueda haber aludes.',
+    'sin datos': 'Aquí no hay cartografía oficial disponible: sin datos.',
+    fallo: 'El ICGC no ha respondido: por ahora, sin datos.',
+  }[zonaAlud] || 'Consultando la cartografía oficial…');
+  if (a && dibujo?.aludes.fallos) l.push('Faltan partes de la capa oficial: puede haber zonas que no aparezcan.');
+  $('aludes-datos').replaceChildren(...l.map(t => Object.assign(document.createElement('p'), { textContent: t })));
+  if (!$('leyenda').hidden) colocaAltitud();
+  $('boletines').replaceChildren(...(m ? boletines(m.lat, m.lon) : boletines(0, 0)).map(b =>
+    Object.assign(document.createElement('a'), { className: 'boton', href: b.u, target: '_blank', rel: 'noopener', textContent: b.n })));
+}
+
 function margenAltitud() {
-  if ($('altitud').hidden) return { izquierda: 4, medio: 0, semialto: 0 };
+  const q = $('leyenda').hidden ? null : $('leyenda').getBoundingClientRect();
+  const der = q ? { derecha: innerWidth - q.left + 4, medioD: (q.top + q.bottom) / 2, semialtoD: q.height / 2 + 14 } : { derecha: 4, medioD: 0, semialtoD: 0 };
+  if ($('altitud').hidden) return { izquierda: 4, medio: 0, semialto: 0, ...der };
   const r = $('altitud').getBoundingClientRect();
-  return { izquierda: r.right + 4, medio: (r.top + r.bottom) / 2, semialto: r.height / 2 + 14 };
+  return { ...der, izquierda: r.right + 4, medio: (r.top + r.bottom) / 2, semialto: r.height / 2 + 14 };
 }
 
 let tTexto = 0, tDibujo = 0, ultimaBase = null;
@@ -526,7 +593,7 @@ function estado() {
   const b = base();
   ponRumbo(b, false);
   const ign = [infoMalla?.oficial && 'MDT25', opciones.mapa && 'MTN', (opciones.cumbres || opciones.collados || opciones.aguas) && 'NGBE', opciones.aguas && 'IGR Hidrografía'].filter(Boolean);
-  pon('fuente', `${ign.length ? ign.join(', ') + ' CC BY 4.0 ign.es · ' : ''}${RESERVA}`);
+  pon('fuente', `${opciones.aludes ? 'Aludes: ICGC CC BY 4.0 · ' : ''}${ign.length ? ign.join(', ') + ' CC BY 4.0 ign.es · ' : ''}${RESERVA}`);
   const alt = infoMalla ? metros(infoMalla.suelo) : '';
   let aviso = '', grave = false;
   const sinRed = navigator.onLine === false;
@@ -598,7 +665,7 @@ function ponTema(t) {
   for (const b of $('o-tema').children) b.setAttribute('aria-pressed', b.value === opciones.tema);
   document.querySelector('meta[name=theme-color]').content = opciones.tema === 'noche' ? '#000000' : '#0b1216';
   guarda();
-  if (modo) pintaRuta();
+  if (modo) { pintaRuta(); pintaAludes(); }
   pide();
 }
 
@@ -606,6 +673,7 @@ function ponAjuste(si) {
   ajustando = si;
   if (!si) ponZoom(1);
   $('zoom').hidden = !si;
+  pintaAludes();
   $('ajustar').setAttribute('aria-pressed', si);
   $('ajustar').lastElementChild.textContent = si ? 'Listo' : 'Ajustar';
   $('mira').hidden = !si;
@@ -678,6 +746,7 @@ function ponCampo(v) {
 // ---------- Panel ----------
 function abrePanel(si) {
   meteo?.abre(false);
+  if (si && modo) pintaAludes();
   $('panel').hidden = !si;
   $('capas').setAttribute('aria-expanded', si);
 }
@@ -700,6 +769,11 @@ function preparaPanel() {
     $('o-' + k).checked = opciones[k];
     $('o-' + k).onchange = e => { opciones[k] = e.target.checked; guarda(); pide(); if (k === 'aguas' && opciones.aguas) rehazMalla(); };
   }
+  $('o-pendiente').checked = opciones.pendiente;
+  $('o-pendiente').onchange = e => { opciones.pendiente = e.target.checked; guarda(); rehazMalla(); pintaRuta(); pintaAludes(); pide(); };
+  $('o-aludes').checked = opciones.aludes;
+  $('o-aludes').onchange = e => { opciones.aludes = e.target.checked; guarda(); cambiaAludes(); pide(); };
+  $('leyenda').onclick = () => { abrePanel(true); $('sec-aludes').scrollIntoView(); };
   $('o-regla').checked = opciones.regla;
   $('o-regla').onchange = e => { opciones.regla = e.target.checked; pintaRuta(); guarda(); pide(); };
   const corona = () => { $('cinta').hidden = !opciones.corona; };
@@ -795,7 +869,7 @@ addEventListener('resize', () => { if (dibujo) { dibujo.mide(); pintaRuta(); pid
 try {
   dibujo = new Dibujo($('gl'), $('rotulos'));
   dibujo.alCambiar = pide;
-  dibujo.alRestaurar = () => { if (opciones.mapa && dibujo.malla) dibujo.mapa.centra(dibujo.malla.lat, dibujo.malla.lon); pide(); };
+  dibujo.alRestaurar = () => { cambiaAludes(); if (opciones.mapa && dibujo.malla) dibujo.mapa.centra(dibujo.malla.lat, dibujo.malla.lon); pide(); };
   dibujo.mide();
   preparaPanel();
   meteo = preparaTiempo({ opciones, guarda, suena, cambia: () => { estado(); meteo.pintaPanel(); pide(); } });

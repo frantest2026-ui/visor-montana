@@ -2,7 +2,7 @@
 
 Web para el móvil que dibuja el relieve de España sobre la imagen de la cámara: crestas, horizonte, curvas de nivel, mapa del IGN y nombres de cumbres, collados, lagos y ríos. También sigue tracks GPX. Es una ayuda, no un instrumento de navegación.
 
-La guía del proyecto y sus fases están en [CLAUDE.md](CLAUDE.md). Están escritas las fases 1 a 4; falta comprobarlas en un mirador real.
+La guía del proyecto y sus fases están en [CLAUDE.md](CLAUDE.md). Están escritas las fases 1 a 5; falta comprobarlas en un mirador real.
 
 ## Probarla
 - Necesita HTTPS (GitHub Pages) para la cámara, la ubicación y los sensores.
@@ -23,6 +23,7 @@ La guía del proyecto y sus fases están en [CLAUDE.md](CLAUDE.md). Están escri
 - `js/perfil.js`: gráfica del desnivel.
 - `js/altimetro.js`: regla de altitud y desnivel andado. La siguiente cota (altos y bajos separados al menos 30 m) la calcula `js/track.js`.
 - `js/meteo.js`: cálculos del tiempo (UV, previsión, lectura del radar, movimiento de la lluvia y cuándo repetir avisos). `js/tiempo.js` descarga y `js/panelmeteo.js` redacta y muestra.
+- `js/aludes.js`: tramos de pendiente, cobertura de la cartografía oficial y boletines. La pendiente se calcula en `js/terreno.js` sobre 50 m.
 - `js/zonas.js`: qué necesita cada zona y su descarga. Cada zona es una caché `zona-…` del navegador. `js/almacen.js` busca primero en lo guardado y después en la red.
 - `sw.js`: guarda la propia web para abrirla sin red.
 - `js/mapa.js`: mapa del IGN como textura, en tres niveles de detalle: hasta unos 2,5, 10 y 40 km.
@@ -38,9 +39,10 @@ La guía del proyecto y sus fases están en [CLAUDE.md](CLAUDE.md). Están escri
 | IGN, mapa topográfico (WMTS, capa `MTN`) | Permite lecturas desde el navegador. |
 | IGN, nombres (WFS NGBE) | No permite lecturas desde el navegador: por eso van incluidos en `datos/nombres`. De cada río solo da la desembocadura. |
 | IGN, ríos (WFS de hidrografía) | Permite lecturas desde el navegador. Da nombre y trazado. Se satura a ratos (error 503) y se reintenta. |
-| ICGC, aludes (WMS) | Responde y permite lecturas desde el navegador; capa `NZ.SnowAvalanche`. Dibujo sin probar. |
+| ICGC, aludes (WMS) | Funciona, con lecturas desde el navegador. Capa `NZ.SnowAvalanche`: solo Cataluña y sin grados de peligro. |
 
 ## Límites conocidos
+- Aludes: la pendiente sale de un relieve de 25 m, que suaviza los resaltes, y solo se pinta hasta 8 km. No se calculan zonas de llegada. Fuera de Cataluña no se ha encontrado un servicio oficial de cartografía: se indica «sin datos». El grado de peligro del día no se descarga: hay enlaces a los boletines.
 - Tormentas: se deducen de la lluvia intensa del radar (RainViewer, imágenes cada 10 minutos, alrededor de 1 km por píxel) y de los códigos de tormenta de la previsión (Open-Meteo). No hay detección de rayos. El radar puede no ver la lluvia entre montañas.
 - La llegada supone que la lluvia sigue con el movimiento de la última media hora.
 - Los avisos solo funcionan con la web abierta. Las notificaciones con el móvil bloqueado exigirían un servidor.

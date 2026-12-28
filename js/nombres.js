@@ -1,7 +1,8 @@
 // Nombres de cumbres, collados, lagos y ríos, y cuáles se ven desde donde está el observador.
 import { RAD, caida, distanciaRumbo, localizador, normaliza360 } from './geo.js';
 import { casillas, deRed, guardado, trae } from './almacen.js';
-import { CERCA, N_AZ } from './terreno.js';
+import { CERCA, pendienteEn, N_AZ } from './terreno.js';
+import { PASO_TRACK, R_PENDIENTE } from './aludes.js';
 
 export const CELDA = 0.5; // grados; los ficheros de datos/nombres van por celdas
 const ALCANCE_MENOR = 15000; // collados, lagos y ríos: más lejos no se distinguen
@@ -154,6 +155,19 @@ export function trackEnTerreno(elev, malla, { lat, lon, alcance, alturaOjo }, { 
 }
 
 /** Altitud del relieve en cada punto del track, o null si no llega a cubrirlo entero. */
+/** Pendiente del terreno bajo el track cada PASO_TRACK metros. NaN lejos, donde no hay detalle. */
+export function pendientesTrack(elev, { lat, lon }, { puntos, dist }) {
+  const sal = new Float32Array(Math.floor(dist.at(-1) / PASO_TRACK) + 1).fill(NaN);
+  for (let k = 0, i = 1; k < sal.length; k++) {
+    const s = k * PASO_TRACK;
+    while (i < puntos.length - 1 && dist[i] < s) i++;
+    const a = puntos[i - 1], b = puntos[i], t = Math.min(1, Math.max(0, (s - dist[i - 1]) / (dist[i] - dist[i - 1] || 1)));
+    const la = a[0] + (b[0] - a[0]) * t, lo = a[1] + (b[1] - a[1]) * t, { d } = distanciaRumbo(lat, lon, la, lo);
+    if (d <= R_PENDIENTE) sal[k] = pendienteEn(elev, la, lo, d);
+  }
+  return sal;
+}
+
 export function alturasTrack(elev, { lat, lon, alcance }, puntos) {
   const sal = [];
   for (const [la, lo] of puntos) {

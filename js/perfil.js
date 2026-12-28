@@ -1,5 +1,6 @@
 // Gráfica del desnivel: altitud según la distancia recorrida.
 import { miles } from './dibujo.js';
+import { PASO_TRACK, tramoDe } from './aludes.js';
 import { pal } from './temas.js';
 
 export const MARGEN = { izq: 40, der: 10, arr: 9, aba: 15 };
@@ -20,9 +21,10 @@ export function rangoAltitud(h) {
 
 /**
  * «en(s)»: altitud a s metros del inicio; «largo»: longitud total;
+ * «pend»: pendiente del terreno cada PASO_TRACK metros, o null;
  * «avance»: posición actual o null; «cota»: {s, h} de la siguiente cota o null.
  */
-export function pintaPerfil(c, { en, h, largo, avance, cota }) {
+export function pintaPerfil(c, { en, h, largo, avance, cota, pend }) {
   const g = c.getContext('2d'), k = Math.min(2, devicePixelRatio || 1), w = c.clientWidth, a = c.clientHeight;
   if (c.width !== Math.round(w * k) || c.height !== Math.round(a * k)) { c.width = Math.round(w * k); c.height = Math.round(a * k); }
   g.setTransform(k, 0, 0, k, 0, 0);
@@ -61,6 +63,13 @@ export function pintaPerfil(c, { en, h, largo, avance, cota }) {
   };
   const s = avance ?? 0, sc = cota ? cota.s : s;
   tramo(0, s, pal.hecho, 0.22); tramo(s, sc, pal.cota, 0.38); tramo(sc, largo, pal.track, 0.24);
+  // Franja inferior: tramos sobre terreno de 30° o más.
+  if (pend) for (let i = 0; i < pend.length; i++) {
+    const t = tramoDe(pend[i]);
+    if (t < 0) continue;
+    g.fillStyle = pal.pend[t];
+    g.fillRect(X(i * PASO_TRACK), arr + al - 5, Math.max(1, PASO_TRACK / largo * an + 0.3), 5);
+  }
   if (cota) {
     const x = X(sc), y = Y(cota.h);
     g.fillStyle = pal.cota; g.fill(new Path2D(`M${x} ${y - 3} l-4 -6 h8Z`));

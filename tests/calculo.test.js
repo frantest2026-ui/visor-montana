@@ -4,7 +4,7 @@ import { deflateSync } from 'node:zlib';
 import { caida, diferencia, distanciaRumbo, proyector, teselaX, teselaY, RAD } from '../js/geo.js';
 import { leePNG, leeTerrarium } from '../js/png.js';
 import { leeGeoTIFF } from '../js/tiff.js';
-import { Elevacion, construyeMalla, N_AZ } from '../js/terreno.js';
+import { FLOTANTES, Elevacion, construyeMalla, N_AZ } from '../js/terreno.js';
 import { baseDesdeAngulos, baseMirando, corrige, elevacionDe, ladeoDe, rumboDe, Orientacion } from '../js/orientacion.js';
 
 const cerca = (a, b, tol, m) => assert.ok(Math.abs(a - b) <= tol, `${m || ''} ${a} ≠ ${b} (±${tol})`);
@@ -201,5 +201,5 @@ test('una loma inmediata no tapa el paisaje', async () => {
   await e.carga(42, -1, 20000);
   const m = construyeMalla(e, { lat: 42, lon: -1, alcance: 20000, alturaOjo: 2 });
   cerca(m.horizonte[0], 0.066, 0.004);
-  for (let k = 0; k < m.vert.length && Math.hypot(m.vert[k], m.vert[k + 2]) < 99; k += 5) assert.ok(m.vert[k + 1] < 0);
+  for (let k = 0; k < m.vert.length && Math.hypot(m.vert[k], m.vert[k + 2]) < 99; k += FLOTANTES) assert.ok(m.vert[k + 1] < 0);
 });

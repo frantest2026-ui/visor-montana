@@ -10,7 +10,7 @@ test('los tres temas definen los mismos colores', () => {
   for (const t of Object.values(TEMAS)) assert.deepEqual(Object.keys(t).sort(), claves);
   ponPaleta('noche'); assert.equal(pal.cielo, TEMAS.noche.cielo);
   // De noche domina el rojo en todo lo que se dibuja.
-  for (const [k, v] of Object.entries(TEMAS.noche)) if (/^#/.test(v)) {
+  for (const [k, v] of Object.entries(TEMAS.noche).flatMap(([k, v]) => [v].flat().map(c => [k, c]))) if (/^#/.test(v)) {
     const [r, g, b] = [1, 3, 5].map(i => parseInt(v.slice(i, i + 2), 16));
     assert.ok(r > g * 1.5 && r > b * 1.5, k);
   }

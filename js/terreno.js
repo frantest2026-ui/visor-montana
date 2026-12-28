@@ -1,6 +1,7 @@
 // Descarga de la elevación y construcción de la malla que rodea al observador.
 import { RAD, caida, distanciaRumbo, proyector, teselaX, teselaY, normaliza360 } from './geo.js';
 import { casillas, deRed, guardado, trae } from './almacen.js';
+import { R_PENDIENTE } from './aludes.js';
 import { leeTerrarium } from './png.js';
 import { leeGeoTIFF } from './tiff.js';
 
@@ -22,7 +23,7 @@ const cuadroIGN = (s, n, o, e) => `${IGN}&SUBSET=Lat(${s.toFixed(5)},${n.toFixed
 export const urlIGN = (f, c) => cuadroIGN(f * LADO_IGN, (f + 1) * LADO_IGN, c * LADO_IGN, (c + 1) * LADO_IGN);
 
 export const N_AZ = 1440; // un rayo cada 0,25°
-export const FLOTANTES = 7; // x, y, z, altitud, sombreado y posición en el mapa (mercator relativa)
+export const FLOTANTES = 8; // x, y, z, altitud, sombreado, posición en el mapa (mercator relativa) y pendiente
 export const N_SECTORES = 24;
 
 export const urlElevacion = (z, x, y) => `${ORIGEN}/${z}/${x}/${y}.png`;
@@ -178,6 +179,13 @@ export class Elevacion {
 // una loma mal situada taparía todo el paisaje. Ese terreno no oculta nada.
 export const CERCA = 100;
 
+/** Pendiente en grados, medida sobre 50 m; «d» es la distancia al observador. */
+export function pendienteEn(elev, lat, lon, d) {
+  const dy = 25 / 111195, dx = dy / Math.cos(lat * RAD);
+  const gx = elev.altitud(lat, lon + dx, d) - elev.altitud(lat, lon - dx, d), gy = elev.altitud(lat + dy, lon, d) - elev.altitud(lat - dy, lon, d);
+  return Math.atan(Math.hypot(gx, gy) / 50) / RAD;
+}
+
 function anillos(alcance, minimo, razon) {
   const r = [];
   for (let d = CERCA; d < alcance; d += Math.max(minimo, d * razon)) r.push(d);
@@ -189,7 +197,7 @@ function anillos(alcance, minimo, razon) {
  * Malla polar centrada en el ojo. Ejes: x = este, y = arriba, z = sur.
  * La altura ya incluye la curvatura terrestre y la refracción.
  */
-export function construyeMalla(elev, { lat, lon, alcance, alturaOjo }) {
+export function construyeMalla(elev, { lat, lon, alcance, alturaOjo, pendiente }) {
   const oficial = elev.tieneOficial(lat, lon);
   elev.capas = oficial ? [elev.oficial, ...elev.niveles] : elev.niveles;
   const suelo = elev.altitud(lat, lon, 0);
@@ -213,6 +221,7 @@ export function construyeMalla(elev, { lat, lon, alcance, alturaOjo }) {
       vert[k + 3] = h;
       vert[k + 5] = teselaX(ll[1], 0) - mx;
       vert[k + 6] = teselaY(ll[0], 0) - my;
+      if (pendiente && d <= R_PENDIENTE) vert[k + 7] = pendienteEn(elev, ll[0], ll[1], d) || 0;
     }
   }
   // El suelo inmediato se dibuja, como mucho, a ras de la línea entre los pies y los 100 m.
@@ -247,7 +256,7 @@ export function construyeMalla(elev, { lat, lon, alcance, alturaOjo }) {
   }
 
   const { crestas, inicio, horizonte, etiquetas, perfil } = analiza(muestra, ojo, alcance);
-  return { vert, ind, crestas, inicio, horizonte, etiquetas, perfil, suelo, ojo, oficial };
+  return { vert, ind, crestas, inicio, horizonte, etiquetas, perfil, suelo, ojo, oficial, pendAqui: pendiente ? pendienteEn(elev, lat, lon, 0) : null };
 }
 
 /** Recorre cada rayo hacia fuera y anota qué se ve: crestas, horizonte y puntos con altitud. */

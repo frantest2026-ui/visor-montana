@@ -121,7 +121,7 @@ export function preparaTiempo({ opciones, guarda, suena, cambia }) {
 
   let tMira = 0;
   return {
-    abre,
+    abre, avisa,
     entra(m) { real = m === 'camara'; lugar = null; tiempo.olvida(); cola.length = 0; pintaAlerta(); radar.nivel = radar.ultimo = previsto.nivel = previsto.ultimo = 0; },
     vigila(l) {
       lugar = l;

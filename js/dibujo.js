@@ -1,19 +1,21 @@
 // Dibujo del terreno: WebGL para relieve y curvas, y un lienzo 2D para crestas y rótulos.
 import { RAD, diferencia } from './geo.js';
 import { Mapa } from './mapa.js';
-import { pal } from './temas.js';
+import { ZOOMS_ALUDES, urlAludes } from './aludes.js';
+import { pal, rgb } from './temas.js';
 import { FLOTANTES, N_AZ, N_SECTORES } from './terreno.js';
 
 const VS = `#version 300 es
-layout(location=0) in vec3 p; layout(location=1) in vec2 q; layout(location=2) in vec2 t;
-uniform mat4 m; out highp float h; out highp float d; out float luz; out highp vec2 merc;
-void main(){ h=q.x; luz=q.y; merc=t; d=length(p.xz); gl_Position=m*vec4(p,1.); }`;
+layout(location=0) in vec3 p; layout(location=1) in vec2 q; layout(location=2) in vec2 t; layout(location=3) in float e;
+uniform mat4 m; out highp float h; out highp float d; out float luz; out highp vec2 merc; out float pend;
+void main(){ pend=e; h=q.x; luz=q.y; merc=t; d=length(p.xz); gl_Position=m*vec4(p,1.); }`;
 
 // El fragmento más cercano sustituye a los demás aunque sea transparente:
 // así lo que queda detrás de una montaña no se dibuja.
 const FS = `#version 300 es
 precision highp float;
-in highp float h; in highp float d; in float luz; in highp vec2 merc;
+in highp float h; in highp float d; in float luz; in highp vec2 merc; in float pend;
+uniform float pendiente, aludes, trama; uniform vec3 tramos[4], cAlud, encaje2[2]; uniform sampler2D t3, t4;
 uniform float paso, grosor, curvas, relieve, alcance, mapa, modo; uniform vec3 encaje[3], curva1, curva2;
 uniform sampler2D t0, t1, t2; out vec4 color;
 float borde(vec2 u){ vec2 b=min(u,1.-u); return smoothstep(0.,.04,min(b.x,b.y)); }
@@ -41,6 +43,21 @@ void main(){
     if(modo>1.5) k.rgb=vec3(.62,.09,.06)*dot(k.rgb,vec3(.3,.59,.11)); // un mapa blanco deslumbraría
     c=k*mapa+c*(1.-k.a*mapa);
   }
+  if(pendiente>.5 && pend>=30. && d<7900.){
+    vec3 p=pend<35.?tramos[0]:pend<40.?tramos[1]:pend<45.?tramos[2]:tramos[3];
+    float a=.5*smoothstep(60.,130.,d);
+    c=vec4(p*a,a)+c*(1.-a);
+  }
+  if(aludes>.5){
+    // Rayado, para que no se confunda con la pendiente.
+    vec2 v0=merc*encaje2[0].x+encaje2[0].yz, v1=merc*encaje2[1].x+encaje2[1].yz;
+    vec2 e0=step(vec2(0.),v0)*step(v0,vec2(1.)), e1=step(vec2(0.),v1)*step(v1,vec2(1.));
+    float z=e0.x*e0.y>.5?texture(t3,v0).a:texture(t4,v1).a*e1.x*e1.y;
+    if(z>.5){
+      float r=fract((gl_FragCoord.x+gl_FragCoord.y)/trama), a=(r<.26?.85:.1)*smoothstep(60.,130.,d);
+      c=vec4(cAlud*a,a)+c*(1.-a);
+    }
+  }
   if(curvas>.5 && h>.5){
     // Con el mapa, que ya trae sus curvas, solo se dibujan las maestras.
     float f1=(1.-smoothstep(.12,.3,fw/paso))*(mapa>0.?0.:1.), f5=1.-smoothstep(.12,.3,fw/(paso*5.));
@@ -66,12 +83,13 @@ export class Dibujo {
     this.nombres = [];
     this.track = null; // {linea, senales}
     this.mapa = new Mapa(this.gl, () => this.alCambiar?.());
+    this.aludes = new Mapa(this.gl, () => this.alCambiar?.(), { zooms: ZOOMS_ALUDES, url: urlAludes, unidad: 3 });
     this.prepara();
     // Si el sistema libera la memoria gráfica en segundo plano, se rehace al volver.
     lienzoGL.addEventListener('webglcontextlost', e => e.preventDefault());
     lienzoGL.addEventListener('webglcontextrestored', () => {
       this.prepara();
-      this.mapa.reinicia();
+      this.mapa.reinicia(); this.aludes.reinicia();
       if (this.malla) this.sube(this.malla);
       this.alRestaurar?.();
     });
@@ -85,16 +103,17 @@ export class Dibujo {
       if (!gl.getShaderParameter(s, gl.COMPILE_STATUS) && !gl.isContextLost()) throw new Error(gl.getShaderInfoLog(s));
     }
     gl.linkProgram(prog); gl.useProgram(prog);
-    this.u = Object.fromEntries(['m', 'paso', 'grosor', 'curvas', 'relieve', 'alcance', 'mapa', 'modo', 'curva1', 'curva2', 'encaje', 't0', 't1', 't2']
+    this.u = Object.fromEntries(['m', 'paso', 'grosor', 'curvas', 'relieve', 'alcance', 'mapa', 'modo', 'curva1', 'curva2', 'encaje', 'pendiente', 'aludes', 'trama', 'tramos', 'cAlud', 'encaje2', 't0', 't1', 't2', 't3', 't4']
       .map(n => [n, gl.getUniformLocation(prog, n)]));
-    [0, 1, 2].forEach(i => gl.uniform1i(this.u['t' + i], i));
+    [0, 1, 2, 3, 4].forEach(i => gl.uniform1i(this.u['t' + i], i));
     this.vb = gl.createBuffer(); this.ib = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, this.vb);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.ib);
-    gl.enableVertexAttribArray(0); gl.enableVertexAttribArray(1); gl.enableVertexAttribArray(2);
+    gl.enableVertexAttribArray(0); gl.enableVertexAttribArray(1); gl.enableVertexAttribArray(2); gl.enableVertexAttribArray(3);
     gl.vertexAttribPointer(0, 3, gl.FLOAT, false, FLOTANTES * 4, 0);
     gl.vertexAttribPointer(1, 2, gl.FLOAT, false, FLOTANTES * 4, 12);
     gl.vertexAttribPointer(2, 2, gl.FLOAT, false, FLOTANTES * 4, 20);
+    gl.vertexAttribPointer(3, 1, gl.FLOAT, false, FLOTANTES * 4, 28);
     gl.enable(gl.DEPTH_TEST);
   }
 
@@ -151,6 +170,14 @@ export class Dibujo {
     gl.uniform3fv(u.curva1, pal.curva1); gl.uniform3fv(u.curva2, pal.curva2);
     gl.uniform1f(u.alcance, o.alcance);
     gl.uniform1f(u.mapa, o.mapa ? o.mapaOpacidad / 100 : 0);
+    gl.uniform1f(u.pendiente, o.pendiente ? 1 : 0);
+    gl.uniform3fv(u.tramos, pal.pend.flatMap(rgb));
+    gl.uniform1f(u.aludes, o.aludes ? 1 : 0);
+    if (o.aludes) {
+      this.aludes.prepara();
+      gl.uniform3fv(u.encaje2, this.aludes.encaje(this.malla.lat, this.malla.lon));
+      gl.uniform3fv(u.cAlud, rgb(pal.alud)); gl.uniform1f(u.trama, 10 * this.k);
+    }
     if (o.mapa) {
       this.mapa.prepara();
       gl.uniform3fv(u.encaje, this.mapa.encaje(this.malla.lat, this.malla.lon));
@@ -235,7 +262,7 @@ export class Dibujo {
     const g = this.ctx, puestos = [];
     g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
     const libre = (x, y, w, h) => {
-      if (x - w / 2 < (Math.abs(y - o.medio) < o.semialto ? o.izquierda : 4) || x + w / 2 > this.w - 4 || y < o.arriba || y > this.h - o.abajo) return false;
+      if (x - w / 2 < (Math.abs(y - o.medio) < o.semialto ? o.izquierda : 4) || x + w / 2 > this.w - (Math.abs(y - o.medioD) < o.semialtoD ? o.derecha : 4) || y < o.arriba || y > this.h - o.abajo) return false;
       for (const r of puestos) if (Math.abs(r[0] - x) < (r[2] + w) / 2 && Math.abs(r[1] - y) < (r[3] + h) / 2) return false;
       puestos.push([x, y, w, h]);
       return true;

@@ -12,11 +12,22 @@ export const url = (z, x, y) => 'https://www.ign.es/wmts/mapa-raster?SERVICE=WMT
 export const origen = v => Math.round(v) - LADO / 2;
 
 /** Cuadros de teselas que se usan desde un punto. */
-export const ventanas = (lat, lon) => ZOOMS.map(z => ({ z, x0: origen(teselaX(lon, z)), y0: origen(teselaY(lat, z)), lado: LADO }));
+export const ventanas = (lat, lon, zooms = ZOOMS) => zooms.map(z => ({ z, x0: origen(teselaX(lon, z)), y0: origen(teselaY(lat, z)), lado: LADO }));
+
+/** Si la imagen de una tesela tiene algo pintado en el punto dado. */
+export async function pintadoEn(u, fx, fy) {
+  const img = await createImageBitmap(await (await trae(u)).blob()), c = document.createElement('canvas');
+  c.width = c.height = 1;
+  const g = c.getContext('2d');
+  g.drawImage(img, -Math.floor(fx * img.width), -Math.floor(fy * img.height));
+  img.close();
+  return g.getImageData(0, 0, 1, 1).data[3] > 127;
+}
 
 export class Mapa {
-  constructor(gl, avisa) {
-    this.gl = gl; this.avisa = avisa;
+  /** «unidad»: primera unidad de textura; «url» puede devolver null donde no hay nada que pedir. */
+  constructor(gl, avisa, { zooms = ZOOMS, url: u = url, unidad = 0 } = {}) {
+    Object.assign(this, { gl, avisa, zooms, url: u, unidad });
     this.reinicia();
   }
 
@@ -24,7 +35,8 @@ export class Mapa {
   reinicia() {
     const gl = this.gl, aniso = gl.getExtension('EXT_texture_filter_anisotropic');
     this.turno = (this.turno || 0) + 1;
-    this.niveles = ZOOMS.map((z, i) => {
+    this.niveles = this.zooms.map((z, k) => {
+      const i = this.unidad + k;
       const t = gl.createTexture();
       gl.activeTexture(gl.TEXTURE0 + i);
       gl.bindTexture(gl.TEXTURE_2D, t);
@@ -53,7 +65,7 @@ export class Mapa {
       gl.generateMipmap(gl.TEXTURE_2D);
       const version = n.version;
       for (let j = 0; j < LADO; j++) for (let i = 0; i < LADO; i++) {
-        cola.push({ n, version, i, j, x: x0 + i, y: y0 + j, lejos: Math.hypot(x0 + i + 0.5 - x, y0 + j + 0.5 - y) + n.i * 0.5 });
+        if (this.url(n.z, x0 + i, y0 + j)) cola.push({ n, version, i, j, x: x0 + i, y: y0 + j, lejos: Math.hypot(x0 + i + 0.5 - x, y0 + j + 0.5 - y) + n.i * 0.5 });
       }
     }
     if (!cola.length) return;
@@ -66,7 +78,7 @@ export class Mapa {
         const vale = () => turno === this.turno && t.version === t.n.version;
         try {
           if (vale()) {
-            const r = await trae(url(t.n.z, t.x, t.y));
+            const r = await trae(this.url(t.n.z, t.x, t.y));
             const img = await createImageBitmap(await r.blob());
             if (vale()) {
               gl.activeTexture(gl.TEXTURE0 + t.n.i);

@@ -4,11 +4,12 @@ import { distanciaRumbo, proyector, RAD } from './geo.js';
 import { LADO_IGN, R_IGN, planes, urlElevacion, urlIGN } from './terreno.js';
 import { CELDA, LADO_RIOS, pideRios, urlNombres, urlRios } from './nombres.js';
 import { url as urlMapa, ventanas } from './mapa.js';
+import { ZOOMS_ALUDES, urlAludes } from './aludes.js';
 
 const PREFIJO = 'zona-', FICHA = 'https://zona.invalid/ficha';
 const R_RIOS_ZONA = 8000;
 // Tamaño medio, en MB, para la estimación previa.
-const PESO = { elevacion: 0.13, ign: 0.4, mapa: 0.01, nombres: 0.02, rios: 0.05 };
+const PESO = { elevacion: 0.13, ign: 0.4, mapa: 0.01, aludes: 0.03, nombres: 0.02, rios: 0.05 };
 
 /** Puntos desde los que se podrá mirar, dentro de un círculo. */
 export function centrosCirculo(lat, lon, radio) {
@@ -49,6 +50,15 @@ export function contenido(centros, { mapa, alcance }, indiceNombres) {
     for (const [f, c] of casillas(lat, lon, R_IGN, LADO_IGN)) pon('ign', urlIGN(f, c));
     for (const [f, c] of casillas(lat, lon, R_RIOS_ZONA, LADO_RIOS)) pon('rios', urlRios(f, c), [f, c]);
     for (const [f, c] of casillas(lat, lon, alcance, CELDA)) if (indiceNombres.has(`${f}_${c}`)) pon('nombres', urlNombres(`${f}_${c}.json`));
+    for (const v of ventanas(lat, lon, ZOOMS_ALUDES)) {
+      const k = `a${v.z},${v.x0},${v.y0}`;
+      if (vistos.has(k)) continue;
+      vistos.add(k);
+      for (let j = 0; j < v.lado; j++) for (let i = 0; i < v.lado; i++) {
+        const u = urlAludes(v.z, v.x0 + i, v.y0 + j);
+        if (u) pon('aludes', u);
+      }
+    }
     if (mapa) for (const v of ventanas(lat, lon)) {
       const k = `m${v.z},${v.x0},${v.y0}`;
       if (vistos.has(k)) continue;
@@ -57,7 +67,7 @@ export function contenido(centros, { mapa, alcance }, indiceNombres) {
     }
   }
   // Primero lo imprescindible: si se interrumpe, queda lo más útil.
-  const orden = ['elevacion', 'nombres', 'ign', 'rios', 'mapa'];
+  const orden = ['elevacion', 'nombres', 'ign', 'rios', 'aludes', 'mapa'];
   return [...m.values()].sort((a, b) => orden.indexOf(a[0]) - orden.indexOf(b[0]));
 }
 

@@ -1,7 +1,7 @@
 // Descarga y cálculo fuera del hilo principal, para no congelar la cámara.
 import { distanciaRumbo } from './geo.js';
 import { Elevacion, construyeMalla } from './terreno.js';
-import { Nomenclator, alturasTrack, bajaRios, nombresVisibles, trackEnTerreno } from './nombres.js';
+import { Nomenclator, alturasTrack, bajaRios, nombresVisibles, pendientesTrack, trackEnTerreno } from './nombres.js';
 
 const elev = new Elevacion();
 let cadena = Promise.resolve(), ultimo = 0, bajando = false, noAntesDe = 0;
@@ -59,7 +59,8 @@ function enviaTrack() {
   if (!vista || !track) return;
   const { linea, senales } = trackEnTerreno(elev, vista.malla, vista.p, track);
   const alturas = track.conAltitud ? null : alturasTrack(elev, vista.p, track.puntos);
-  self.postMessage({ tipo: 'track', id: vista.p.id, version: track.version, linea, senales, alturas }, [linea.buffer]);
+  self.postMessage({ tipo: 'track', id: vista.p.id, version: track.version, linea, senales, alturas,
+    pend: vista.p.pendiente ? pendientesTrack(elev, vista.p, track) : null }, [linea.buffer]);
 }
 
 /** Los nombres llegan después del relieve: si faltan, lo demás sigue funcionando. */
