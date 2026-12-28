@@ -8,6 +8,9 @@ export const ZOOMS = [15, 13, 11];
 export const url = (z, x, y) => 'https://www.ign.es/wmts/mapa-raster?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=MTN&STYLE=default'
   + `&TILEMATRIXSET=GoogleMapsCompatible&TILEMATRIX=${z}&TILEROW=${y}&TILECOL=${x}&FORMAT=image/jpeg`;
 
+/** Ortofoto del PNOA: en la simulación hace de imagen de la cámara. */
+export const urlFoto = (z, x, y) => url(z, x, y).replace('mapa-raster', 'pnoa-ma').replace('LAYER=MTN', 'LAYER=OI.OrthoimageCoverage');
+
 /** Primera tesela del cuadro, para que el observador quede lo más centrado posible. */
 export const origen = v => Math.round(v) - LADO / 2;
 
@@ -47,6 +50,14 @@ export class Mapa {
       gl.texStorage2D(gl.TEXTURE_2D, 11, gl.RGBA8, LADO * 256, LADO * 256);
       return { i, z, x0: NaN, y0: NaN };
     });
+    this.total = this.hechas = this.fallos = 0;
+  }
+
+  /** Cambia de imágenes; lo ya descargado se descarta. */
+  usa(u) {
+    if (u === this.url) return;
+    this.url = u; this.turno++;
+    for (const n of this.niveles) n.x0 = n.y0 = NaN;
     this.total = this.hechas = this.fallos = 0;
   }
 

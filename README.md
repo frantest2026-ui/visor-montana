@@ -6,7 +6,7 @@ La guía del proyecto y sus fases están en [CLAUDE.md](CLAUDE.md). Están escri
 
 ## Probarla
 - Necesita HTTPS (GitHub Pages) para la cámara, la ubicación y los sensores.
-- «Ver una demostración» funciona sin cámara, también en un ordenador.
+- «Ver la simulación completa» y los demás lugares funcionan sin cámara, también en un ordenador. La simulación usa montaña y ortofoto reales, pero el track, la tormenta y los avisos son inventados (`js/ejemplo.js`); el track no es un camino comprobado.
 - En local: `python3 -m http.server` y abrir `http://localhost:8000`.
 - **Antes de publicar cualquier cambio:** `node herramientas/version.js`. Actualiza en `sw.js` las huellas de los archivos; sin eso, los móviles que ya tienen la web guardada no reciben la versión nueva. `npm test` avisa si falta.
 - Pruebas del cálculo: `npm test` (Node 22, sin dependencias).
@@ -22,7 +22,7 @@ La guía del proyecto y sus fases están en [CLAUDE.md](CLAUDE.md). Están escri
 - `js/temas.js`: colores del dibujo en día, niebla y noche; los de la interfaz son variables de `css/estilo.css`. Un color nuevo debe definirse en los tres.
 - `js/perfil.js`: gráfica del desnivel.
 - `js/altimetro.js`: regla de altitud y desnivel andado. La siguiente cota (altos y bajos separados al menos 30 m) la calcula `js/track.js`.
-- `js/meteo.js`: cálculos del tiempo (UV, previsión, lectura del radar, movimiento de la lluvia y cuándo repetir avisos). `js/tiempo.js` descarga y `js/panelmeteo.js` redacta y muestra.
+- `js/meteo.js`: cálculos del tiempo (UV, previsión, lectura del radar, movimiento de la lluvia y cuándo repetir avisos). `js/tiempo.js` descarga y `js/panelmeteo.js` redacta y muestra. Los avisos llevan `{icono, titulo, cifra, sub, consejo, texto, marca}`; `texto` es la versión para el reposo.
 - `js/aludes.js`: tramos de pendiente, cobertura de la cartografía oficial y boletines. La pendiente se calcula en `js/terreno.js` sobre 50 m.
 - `js/boletin.js`, `js/boletines.js`: grado de peligro por región y altitud, y su descarga. `js/regiones.js` se genera con `herramientas/regiones.py` a partir de [eaws-regions](https://gitlab.com/eaws/eaws-regions) (CC0).
 - `js/zonas.js`: qué necesita cada zona y su descarga. Cada zona es una caché `zona-…` del navegador. `js/almacen.js` busca primero en lo guardado y después en la red.

@@ -7,7 +7,8 @@ import { pintaPerfil } from './perfil.js';
 import { boletines, conCartografia, resumenTrack, tramoDe, urlAludes } from './aludes.js';
 import { NOMBRE_GRADO, bandas, gradoArriba, gradoEn, gradoTrack, regionDe, tablaGrados, tramoAltitud, vigente } from './boletin.js';
 import { Boletines } from './boletines.js';
-import { pintadoEn } from './mapa.js';
+import { INICIO, TRACK, tiempoSimulado } from './ejemplo.js';
+import { pintadoEn, url as urlMapa, urlFoto } from './mapa.js';
 import { Repeticion } from './meteo.js';
 import { TEMAS, pal, ponPaleta } from './temas.js';
 import { preparaTiempo } from './panelmeteo.js';
@@ -43,6 +44,7 @@ let ajustando = false, pendiente = true, movido = false;
 let reposo = null, tAbajo = 0;    // null, 'auto' (mirando al suelo) o 'manual'
 let intentos = 0;                 // reintentos seguidos de descarga, para espaciarlos
 let meteo = null;
+let simula = null;                // en la simulación, {propio}: el track del usuario, para devolvérselo al salir
 let andado = new Desnivel();       // subido y bajado desde que se abrió la cámara
 let gps = null, observador = null, infoMalla = null;
 let flujo = null, vigia = null, despierto = null;
@@ -96,7 +98,7 @@ obrero.onmessage = ({ data }) => {
       if (modo === 'camara') { andado.anota(data.suelo, data.oficial); andado.pasa(data.lat, data.lon, data.suelo); }
       pintaRuta();
       dibujo.sube(data);
-      if (opciones.mapa) dibujo.mapa.centra(data.lat, data.lon);
+      centraImagen(data);
       cambiaAludes();
     }
   }
@@ -267,6 +269,23 @@ function leeCoordenadas(texto) {
   return p && Math.abs(p[0]) <= 80 && Math.abs(p[1]) <= 180 ? p : null;
 }
 
+/** Montaña y ortofoto reales, con un track y un tiempo inventados. */
+function empiezaSimulacion() {
+  $('fallo').textContent = '';
+  simula = { propio: track };
+  ponTrack(new Track(TRACK));
+  const v = vistaTrack(INICIO);
+  entra('demo');
+  $('sello').hidden = false;
+  mirada = { rumbo: v.rumbo, el: 9 };
+  recorre = true;
+  $('ruta-avance').value = INICIO / track.largo * 1000;
+  lugarTrack = { ...track.situa(v.lat, v.lon), avance: INICIO, tocado: true };
+  meteo.simula(tiempoSimulado(Date.now() / 1000));
+  pintaRuta();
+  pideMalla(v.lat, v.lon);
+}
+
 function empiezaDemo() {
   $('fallo').textContent = '';
   const i = $('lugar').value;
@@ -298,6 +317,8 @@ function sale() {
   document.body.classList.remove('demo');
   dibujo.malla = null; dibujo.limpia();
   abrePanel(false);
+  $('sello').hidden = true;
+  if (simula) { const { propio } = simula; simula = null; ponTrack(propio); }
   $('visor').hidden = true; $('inicio').hidden = false;
   if (hayNueva) location.reload();
 }
@@ -535,9 +556,11 @@ function avisaAludes() {
   if (zonaAlud !== 'dentro' || modo !== 'camara' || !opciones.aludes) return;
   const g = gradoEn(boletin?.b, infoMalla.suelo), sobre = gradoArriba(boletin?.b, infoMalla.suelo);
   if (!avisoAlud.toca(sobre || g || 1, 3600000, Date.now())) return;
-  meteo.avisa('alud', 'Estás en una zona de aludes cartografiada por el ICGC. ' + (g
-    ? `Boletín vigente (${boletin.b.fuente}): peligro ${grado(g)}, a tu altitud${sobre ? `, y ${grado(sobre)}, más arriba` : ''}. Conviene leerlo completo.`
-    : 'No hay un boletín vigente que aplicar: conviene consultarlo.'), Math.max(g, sobre) >= 3);
+  const texto = 'Estás en una zona de aludes cartografiada por el ICGC. ' + (g
+    ? `Boletín vigente (${boletin.b.fuente}): peligro ${grado(g)}, a tu altitud${sobre ? `, y ${grado(sobre)}, más arriba` : ''}.` : 'No hay un boletín vigente que aplicar.');
+  meteo.avisa('alud', { icono: 'alud', titulo: 'Zona de aludes', texto, cifra: g ? `Peligro ${sobre || g}` : 'Sin grado',
+    sub: !g ? 'no hay boletín vigente' : sobre ? `${NOMBRE_GRADO[sobre]}, más arriba; ${g} a tu altitud` : `${NOMBRE_GRADO[g]}, a tu altitud`,
+    consejo: g ? `Boletín: ${boletin.b.fuente}. Conviene leerlo completo.` : 'Conviene consultar el boletín.' }, Math.max(g, sobre) >= 3);
 }
 
 function pintaAludes() {
@@ -620,7 +643,7 @@ function cuadro(t) {
   ponRumbo(b);
   if (!b) { dibujo.limpia(); return; }
   dibujo.pinta(b, focal(), {
-    ...opciones, relieve: modo === 'demo', avance: lugarTrack?.tocado ? lugarTrack.avance : null,
+    ...opciones, mapa: conImagen(), foto: !opciones.mapa && !!simula, mapaOpacidad: opciones.mapa ? opciones.mapaOpacidad : 100, relieve: modo === 'demo', avance: lugarTrack?.tocado ? lugarTrack.avance : null,
     ...margenAltitud(), arriba: $('visor').firstElementChild.getBoundingClientRect().bottom + 14,
     abajo: innerHeight - $('visor').lastElementChild.getBoundingClientRect().top + 10,
   });
@@ -633,12 +656,19 @@ function avisoMapa() {
   return m.fallos ? `Faltan ${m.fallos} partes del mapa. Al tocar «Mapa» dos veces se vuelve a intentar.` : '';
 }
 
+/** Imagen sobre el relieve: el mapa si está puesto o, en la simulación, la ortofoto. */
+const conImagen = () => opciones.mapa || !!simula;
+function centraImagen(m) {
+  if (!conImagen() || !m) return;
+  dibujo.mapa.usa(opciones.mapa ? urlMapa : urlFoto);
+  dibujo.mapa.centra(m.lat, m.lon);
+}
 function ponMapa(si) {
   opciones.mapa = si;
   $('mapa').setAttribute('aria-pressed', si);
   $('o-mapa').checked = si;
   guarda();
-  if (si && dibujo.malla) dibujo.mapa.centra(dibujo.malla.lat, dibujo.malla.lon);
+  centraImagen(dibujo.malla);
   estado(); pide();
 }
 
@@ -661,7 +691,7 @@ function estado() {
   if (!modo) return;
   const b = base();
   ponRumbo(b, false);
-  const ign = [infoMalla?.oficial && 'MDT25', opciones.mapa && 'MTN', (opciones.cumbres || opciones.collados || opciones.aguas) && 'NGBE', opciones.aguas && 'IGR Hidrografía'].filter(Boolean);
+  const ign = [infoMalla?.oficial && 'MDT25', opciones.mapa ? 'MTN' : simula && 'PNOA', (opciones.cumbres || opciones.collados || opciones.aguas) && 'NGBE', opciones.aguas && 'IGR Hidrografía'].filter(Boolean);
   pon('fuente', `${opciones.aludes ? `Aludes: ICGC CC BY 4.0${boletin?.b && boletin.b.fuente !== 'ICGC' ? `, boletín ${boletin.b.fuente}` : ''} · ` : ''}${ign.length ? ign.join(', ') + ' CC BY 4.0 ign.es · ' : ''}${RESERVA}`);
   const alt = infoMalla ? metros(infoMalla.suelo) : '';
   let aviso = '', grave = false;
@@ -702,6 +732,7 @@ function estado() {
   $('aviso').hidden = !aviso || (!grave && !errorGPS && !errorCarga && performance.now() - tAviso > 9000);
   const e = meteo.etiquetas();
   pon('uv', ...e.uv); pon('radar', ...e.radar);
+  $('tiempo').dataset.nivel = meteo.nivel();
   if (reposo) {
     pon('reposo-aviso', [meteo.alerta(), grave || errorGPS ? aviso : ''].filter(Boolean).join('\n'));
     pon('reposo-ruta', textoRuta);
@@ -914,6 +945,7 @@ $('reposo').addEventListener('pointerup', e => {
   if (e.timeStamp - tToque < 500) { tToque = 0; ponReposo(null); } else tToque = e.timeStamp;
 });
 $('demo').onclick = empiezaDemo;
+$('simula').onclick = empiezaSimulacion;
 $('abrir').onclick = () => {
   $('abrir').disabled = true;
   empiezaCamara().finally(() => { $('abrir').disabled = false; });
@@ -939,7 +971,7 @@ try {
   dibujo = new Dibujo($('gl'), $('rotulos'));
   oficiales.vigila(); // así queda guardado el último, por si después no hay cobertura
   dibujo.alCambiar = pide;
-  dibujo.alRestaurar = () => { cambiaBoletin(true); cambiaAludes(); if (opciones.mapa && dibujo.malla) dibujo.mapa.centra(dibujo.malla.lat, dibujo.malla.lon); pide(); };
+  dibujo.alRestaurar = () => { cambiaBoletin(true); cambiaAludes(); centraImagen(dibujo.malla); pide(); };
   dibujo.mide();
   preparaPanel();
   meteo = preparaTiempo({ opciones, guarda, suena, cambia: () => { estado(); meteo.pintaPanel(); pide(); } });

@@ -61,6 +61,7 @@ export class Tiempo {
 
   /** Se llama a menudo; solo descarga cuando toca. */
   vigila(lat, lon, ahora = Date.now()) {
+    if (this.simulado) return;
     if (!this.lugar || distanciaRumbo(this.lugar.lat, this.lugar.lon, lat, lon).d > 5000) {
       // Al servicio solo se le envía la posición redondeada, a un kilómetro más o menos.
       this.lugar = { lat: +lat.toFixed(2), lon: +lon.toFixed(2) };
@@ -100,5 +101,8 @@ export class Tiempo {
     try { localStorage.setItem('visor-tiempo', JSON.stringify(this.guardada)); } catch { /* sin sitio */ }
   }
 
-  olvida() { this.lugar = null; this.vuelta++; }
+  /** Datos inventados para la simulación; no se descarga nada. */
+  simula({ prevision, radar }) { this.vuelta++; this.simulado = true; this.prevision = prevision; this.radar = radar; }
+
+  olvida() { this.simulado = false; this.prevision = this.radar = null; this.lugar = null; this.vuelta++; }
 }

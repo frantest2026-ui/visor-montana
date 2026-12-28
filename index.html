@@ -48,7 +48,9 @@
       <p id="zona-estado" class="nota" role="status"></p>
       <ul id="zona-lista"></ul>
     </details>
-    <h2>Ver una demostración, sin cámara</h2>
+    <h2>Simulación, sin cámara</h2>
+    <button id="simula" class="secundario"><b>Ver la simulación completa</b><small>Ordesa, con track, tormenta y avisos inventados</small></button>
+    <h2>Otros lugares, sin cámara</h2>
     <div class="fila">
       <select id="lugar" aria-label="Lugar de la demostración"></select>
       <button id="demo">Ver</button>
@@ -78,7 +80,16 @@
       </div>
     </div>
     <p id="aviso" role="status"></p>
-    <div id="alerta" role="alert" hidden><p id="alerta-texto"></p><button id="alerta-cierra">Entendido</button></div>
+    <div id="alerta" role="alert" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path id="alerta-icono"/></svg>
+      <div>
+        <small id="alerta-marca"></small>
+        <strong id="alerta-titulo"></strong>
+        <p id="alerta-cifras"><b id="alerta-cifra"></b> <span id="alerta-sub"></span></p>
+        <p id="alerta-texto"></p>
+      </div>
+      <button id="alerta-cierra">Entendido</button>
+    </div>
   </header>
   <div id="altitud" hidden><canvas id="altimetro" aria-hidden="true"></canvas></div>
   <button id="leyenda" aria-label="Leyenda de aludes. Abre las opciones" hidden>
@@ -107,10 +118,11 @@
       <button id="deshacer" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM15.5 8.5l-2 5-5 2 2-5Z"/></svg><span>Brújula</span></button>
       <button id="mapa" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2ZM9 4v14M15 6v14"/></svg><span>Mapa</span></button>
       <button id="tiempo" aria-expanded="false" aria-controls="panel-tiempo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 15a4 4 0 1 1 .8-7.9A5.5 5.5 0 0 1 18 9a3 3 0 0 1 0 6M13 12l-3 4.500h4l-3 4.500"/></svg><span>Tiempo</span></button>
-      <button id="tema" aria-label="Cambiar entre día, niebla y noche"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM12 3v18M12 8h7.500M12 12h9M12 16h7.500"/></svg><span>Día</span></button>
       <button id="capas" aria-expanded="false" aria-controls="panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 4.500-9 4.500-9-4.500ZM3 12.500l9 4.500 9-4.500M3 16.500l9 4.500 9-4.500"/></svg><span>Capas</span></button>
-      <button id="salir"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9"/></svg><span>Salir</span></button>
+      <button id="tema" class="menor" aria-label="Cambiar entre día, niebla y noche"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM12 3v18M12 8h7.500M12 12h9M12 16h7.500"/></svg><span>Día</span></button>
+      <button id="salir" class="menor"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9"/></svg><span>Salir</span></button>
     </nav>
+    <p id="sello" hidden>Simulación: el track y el tiempo son inventados</p>
     <p id="fuente">Elevación: Copernicus EU-DEM · Terrain Tiles (Mapzen, AWS)</p>
   </footer>
 </div>
@@ -123,20 +135,23 @@
 
 <section id="panel-tiempo" class="panel" hidden aria-label="Tiempo">
   <div class="cabecera"><h2>Tiempo</h2><button id="tiempo-cierra">Cerrar</button></div>
+  <div id="tiempo-ahora"></div>
   <div id="tiempo-datos"></div>
-  <label class="linea"><span>Avisar de tormentas</span><input type="checkbox" id="o-tormentas"></label>
-  <label class="linea"><span>Recordar el protector solar</span>
-    <select id="o-uv"><option value="3">Desde UV 3, moderado</option><option value="6">Desde UV 6, alto</option><option value="8">Desde UV 8, muy alto</option><option value="0">Nunca</option></select></label>
-  <button id="ejemplo">Ver un ejemplo de los avisos</button>
-  <h2>Consultar además</h2>
-  <div class="enlaces">
-    <a class="boton" id="va-aemet" href="https://www.aemet.es/es/eltiempo/prediccion/avisos" target="_blank" rel="noopener">Avisos AEMET</a>
-    <a class="boton" href="https://www.aemet.es/es/eltiempo/observacion/rayos" target="_blank" rel="noopener">Rayos AEMET</a>
+  <h3>Próximas horas</h3>
+  <div id="tiempo-horas" tabindex="0" role="group" aria-label="Previsión por horas"></div>
+  <a class="boton principal" id="va-aemet" href="https://www.aemet.es/es/eltiempo/prediccion/avisos" target="_blank" rel="noopener">Avisos oficiales de AEMET</a>
+  <div class="enlaces tres">
+    <a class="boton" href="https://www.aemet.es/es/eltiempo/observacion/rayos" target="_blank" rel="noopener">Rayos</a>
     <a class="boton" id="va-windy" href="https://www.windy.com/" target="_blank" rel="noopener">Windy</a>
     <a class="boton" id="va-meteoblue" href="https://www.meteoblue.com/es/" target="_blank" rel="noopener">meteoblue</a>
   </div>
-  <p class="nota"><strong>Que no haya aviso no significa que no haya tormenta.</strong> El radar llega con unos diez minutos de retraso, no detecta rayos y entre montañas puede no ver la lluvia. Si oyes un trueno, la tormenta ya está cerca.</p>
-  <p class="nota">Los avisos solo aparecen con la web abierta y la pantalla encendida.</p>
+  <p class="nota"><strong>Que no haya aviso no significa que no haya tormenta.</strong> Si oyes un trueno, la tormenta ya está cerca.</p>
+  <h3>Avisos</h3>
+  <label class="linea"><span>Tormentas</span><input type="checkbox" id="o-tormentas"></label>
+  <label class="linea"><span>Protector solar</span>
+    <select id="o-uv"><option value="3">Desde UV 3, moderado</option><option value="6">Desde UV 6, alto</option><option value="8">Desde UV 8, muy alto</option><option value="0">Nunca</option></select></label>
+  <button id="ejemplo">Ver un ejemplo de los avisos</button>
+  <p class="nota">Los avisos solo aparecen con la web abierta y la pantalla encendida. El radar llega con unos diez minutos de retraso, no detecta rayos y entre montañas puede no ver la lluvia.</p>
   <p class="nota">Previsión: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a>, CC BY 4.0, datos interpolados. Radar: <a href="https://www.rainviewer.com/" target="_blank" rel="noopener">RainViewer</a>.</p>
 </section>
 

@@ -16,7 +16,7 @@ void main(){ pend=e; h=q.x; luz=q.y; merc=t; d=length(p.xz); gl_Position=m*vec4(
 const FS = `#version 300 es
 precision highp float;
 in highp float h; in highp float d; in float luz; in highp vec2 merc; in float pend;
-uniform float pendiente, aludes, trama; uniform vec3 tramos[4], cAlud, encaje2[2]; uniform sampler2D t3, t4, t5, t6; uniform vec4 plano; uniform vec3 niveles[5];
+uniform float pendiente, aludes, trama, foto; uniform vec3 tramos[4], cAlud, encaje2[2]; uniform sampler2D t3, t4, t5, t6; uniform vec4 plano; uniform vec3 niveles[5];
 uniform float paso, grosor, curvas, relieve, alcance, mapa, modo; uniform vec3 encaje[3], curva1, curva2;
 uniform sampler2D t0, t1, t2; out vec4 color;
 float borde(vec2 u){ vec2 b=min(u,1.-u); return smoothstep(0.,.04,min(b.x,b.y)); }
@@ -40,7 +40,8 @@ void main(){
   vec4 m0=texture(t0,u0)*borde(u0), m1=texture(t1,u1)*borde(u1), m2=texture(t2,u2)*borde(u2);
   if(mapa>0.){
     vec4 k=m0+(1.-m0.a)*(m1+(1.-m1.a)*m2);
-    k.rgb*=.62+.5*clamp(luz,0.,1.);
+    if(foto>.5) k.rgb=mix(k.rgb*(.72+.5*clamp(luz,0.,1.)),vec3(.66,.76,.85)*k.a,.6*sqrt(lejos));
+    else k.rgb*=.62+.5*clamp(luz,0.,1.);
     if(modo>1.5) k.rgb=vec3(.62,.09,.06)*dot(k.rgb,vec3(.3,.59,.11)); // un mapa blanco deslumbraría
     c=k*mapa+c*(1.-k.a*mapa);
   }
@@ -69,7 +70,7 @@ void main(){
   }
   if(curvas>.5 && h>.5){
     // Con el mapa, que ya trae sus curvas, solo se dibujan las maestras.
-    float f1=(1.-smoothstep(.12,.3,fw/paso))*(mapa>0.?0.:1.), f5=1.-smoothstep(.12,.3,fw/(paso*5.));
+    float f1=(1.-smoothstep(.12,.3,fw/paso))*(mapa>0.&&foto<.5?0.:1.), f5=1.-smoothstep(.12,.3,fw/(paso*5.));
     float cerca=smoothstep(40.,120.,d);
     float n=raya(h/paso,fw/paso,grosor)*f1*.75, g=raya(h/(paso*5.),fw/(paso*5.),grosor*2.)*f5;
     float s=max(raya(h/paso,fw/paso,grosor*3.)*f1*.22, raya(h/(paso*5.),fw/(paso*5.),grosor*4.)*f5*.4)*cerca;
@@ -112,7 +113,7 @@ export class Dibujo {
       if (!gl.getShaderParameter(s, gl.COMPILE_STATUS) && !gl.isContextLost()) throw new Error(gl.getShaderInfoLog(s));
     }
     gl.linkProgram(prog); gl.useProgram(prog);
-    this.u = Object.fromEntries(['m', 'paso', 'grosor', 'curvas', 'relieve', 'alcance', 'mapa', 'modo', 'curva1', 'curva2', 'encaje', 'pendiente', 'aludes', 'trama', 'tramos', 'cAlud', 'encaje2', 'plano', 'niveles', 't0', 't1', 't2', 't3', 't4', 't5', 't6']
+    this.u = Object.fromEntries(['m', 'paso', 'grosor', 'curvas', 'relieve', 'alcance', 'mapa', 'modo', 'curva1', 'curva2', 'encaje', 'pendiente', 'aludes', 'trama', 'foto', 'tramos', 'cAlud', 'encaje2', 'plano', 'niveles', 't0', 't1', 't2', 't3', 't4', 't5', 't6']
       .map(n => [n, gl.getUniformLocation(prog, n)]));
     [0, 1, 2, 3, 4, 5, 6].forEach(i => gl.uniform1i(this.u['t' + i], i));
     this.vb = gl.createBuffer(); this.ib = gl.createBuffer();
@@ -197,6 +198,7 @@ export class Dibujo {
     gl.uniform3fv(u.curva1, pal.curva1); gl.uniform3fv(u.curva2, pal.curva2);
     gl.uniform1f(u.alcance, o.alcance);
     gl.uniform1f(u.mapa, o.mapa ? o.mapaOpacidad / 100 : 0);
+    gl.uniform1f(u.foto, o.foto ? 1 : 0);
     gl.uniform1f(u.pendiente, o.pendiente ? 1 : 0);
     gl.uniform3fv(u.tramos, pal.pend.flatMap(rgb));
     gl.uniform1f(u.aludes, o.aludes ? 1 : 0);
