@@ -9,7 +9,9 @@ import { FLOTANTES, N_AZ, N_SECTORES } from './terreno.js';
 const VS = `#version 300 es
 layout(location=0) in vec3 p; layout(location=1) in vec2 q; layout(location=2) in vec2 t; layout(location=3) in float e;
 uniform mat4 m; out highp float h; out highp float d; out float luz; out highp vec2 merc; out float pend;
-void main(){ pend=e; h=q.x; luz=q.y; merc=t; d=length(p.xz); gl_Position=m*vec4(p,1.); }`;
+void main(){ pend=e; h=q.x; luz=q.y; merc=t; d=length(p.xz); gl_Position=m*vec4(p,1.);
+  // Lo pegado a los pies no se recorta: al pie de una ladera empinada se vería a través de la montaña.
+  if(gl_Position.w>0.) gl_Position.z=max(gl_Position.z,-gl_Position.w); }`;
 
 // El fragmento más cercano sustituye a los demás aunque sea transparente:
 // así lo que queda detrás de una montaña no se dibuja.

@@ -15,12 +15,16 @@ const NIVELES = [
 
 // Elevación oficial (MDT25 del IGN) para lo más cercano. Se baja un poco más de lo que
 // se usa, para poder caminar un rato sin volver a pedirla.
-const IGN = 'https://servicios.idee.es/wcs-inspire/mdt?SERVICE=WCS&VERSION=2.0.1&REQUEST=GetCoverage&COVERAGEID=Elevacion4258_25&FORMAT=image/tiff';
+const IGN = 'https://servicios.idee.es/wcs-inspire/mdt?SERVICE=WCS&VERSION=2.0.1&REQUEST=GetCoverage&COVERAGEID=Elevacion4258_';
 const R_OFICIAL = 8000, MARGEN_OFICIAL = 1000;
 export const R_IGN = R_OFICIAL + MARGEN_OFICIAL;
 export const LADO_IGN = 0.1; // grados: en las zonas guardadas va por casillas fijas
-const cuadroIGN = (s, n, o, e) => `${IGN}&SUBSET=Lat(${s.toFixed(5)},${n.toFixed(5)})&SUBSET=Long(${o.toFixed(5)},${e.toFixed(5)})`;
+const cuadroIGN = (s, n, o, e, paso = 25) => `${IGN}${paso}&FORMAT=image/tiff&SUBSET=Lat(${s.toFixed(5)},${n.toFixed(5)})&SUBSET=Long(${o.toFixed(5)},${e.toFixed(5)})`;
 export const urlIGN = (f, c) => cuadroIGN(f * LADO_IGN, (f + 1) * LADO_IGN, c * LADO_IGN, (c + 1) * LADO_IGN);
+
+// Relieve de 5 m para lo inmediato. Va siempre por casillas fijas: al andar solo se bajan las nuevas.
+export const R_FINO = 1500, LADO_FINO = 0.02;
+export const urlFino = (f, c) => cuadroIGN(f * LADO_FINO, (f + 1) * LADO_FINO, c * LADO_FINO, (c + 1) * LADO_FINO, 5);
 
 export const N_AZ = 1440; // un rayo cada 0,25°
 export const FLOTANTES = 8; // x, y, z, altitud, sombreado, posición en el mapa (mercator relativa) y pendiente
@@ -60,7 +64,7 @@ async function bajaOficial(s, n, o, e) {
 }
 
 /** Une las casillas guardadas en un solo mosaico. Las que falten quedan sin dato. */
-export function uneCasillas(piezas) {
+export function uneCasillas(piezas, lado = LADO_IGN) {
   const f1 = Math.max(...piezas.map(p => p.f)), c0 = Math.min(...piezas.map(p => p.c));
   const nf = f1 - Math.min(...piezas.map(p => p.f)) + 1, nc = Math.max(...piezas.map(p => p.c)) - c0 + 1;
   const { w, h } = piezas[0].t, W = w * nc, m = new Float32Array(W * h * nf).fill(NaN);
@@ -68,7 +72,22 @@ export function uneCasillas(piezas) {
     if (t.w !== w || t.h !== h) throw new Error('Casillas de distinto tamaño');
     for (let y = 0; y < h; y++) m.set(t.m.subarray(y * w, (y + 1) * w), ((f1 - f) * h + y) * W + (c - c0) * w);
   }
-  return { w: W, h: h * nf, m, dx: LADO_IGN / w, dy: LADO_IGN / h, oeste: c0 * LADO_IGN, norte: (f1 + 1) * LADO_IGN };
+  return { w: W, h: h * nf, m, dx: lado / w, dy: lado / h, oeste: c0 * lado, norte: (f1 + 1) * lado };
+}
+
+/** Promedia con los ocho vecinos: el IGN da metros enteros y a 5 m se notarían los escalones. */
+export function suaviza({ w, h, m, ...resto }) {
+  const s = m.slice();
+  for (let j = 1; j < h - 1; j++) for (let i = 1; i < w - 1; i++) {
+    const k = j * w + i, a = k - w, b = k + w;
+    const v = (m[a - 1] + m[a + 1] + m[b - 1] + m[b + 1] + 2 * (m[a] + m[b] + m[k - 1] + m[k + 1]) + 4 * m[k]) / 16;
+    if (v === v) s[k] = v; // junto a un hueco se queda como estaba
+  }
+  return { ...resto, w, h, m: s };
+}
+
+async function bajaFino(f, c) {
+  return leeGeoTIFF(await (await trae(urlFino(f, c), 25000)).arrayBuffer());
 }
 
 /** Elevación oficial ya guardada en el móvil, si la hay para este punto. */
@@ -83,10 +102,12 @@ async function oficialGuardada(lat, lon) {
 }
 
 export class Elevacion {
-  constructor(baja = bajaTesela, bajaIGN = bajaOficial) {
+  constructor(baja = bajaTesela, bajaIGN = bajaOficial, baja5 = bajaFino) {
     this.baja = baja;
     this.bajaIGN = bajaIGN;
-    this.oficial = null;
+    this.baja5 = baja5;
+    this.oficial = this.fino = null;
+    this.casillas = new Map(); // las de 5 m ya descargadas
     this.cache = new Map();
     this.niveles = [];
   }
@@ -146,6 +167,27 @@ export class Elevacion {
     this.oficial = o;
   }
 
+  /** ¿Están todas las casillas de 5 m que rodean este punto? */
+  tieneFino(lat, lon) {
+    return !!this.fino && casillas(lat, lon, R_FINO, LADO_FINO).every(([f, c]) => this.casillas.has(`${f}_${c}`));
+  }
+
+  /** Descarga las casillas de 5 m que falten. Las que fallen se quedan con el relieve de 25 m. */
+  async cargaFino(lat, lon) {
+    const cas = casillas(lat, lon, R_FINO, LADO_FINO), claves = new Set(cas.map(([f, c]) => `${f}_${c}`));
+    const cola = cas.filter(([f, c]) => !this.casillas.has(`${f}_${c}`));
+    let nuevas = 0;
+    await Promise.all(Array.from({ length: 3 }, async () => {
+      for (let t; (t = cola.shift());) {
+        try { this.casillas.set(`${t[0]}_${t[1]}`, { f: t[0], c: t[1], t: await this.baja5(...t) }); nuevas++; } catch { /* se reintentará */ }
+      }
+    }));
+    for (const k of this.casillas.keys()) if (!claves.has(k)) this.casillas.delete(k);
+    if (!nuevas && !this.casillas.size) throw new Error('Sin relieve de 5 m en este punto');
+    this.fino = { ...suaviza(uneCasillas([...this.casillas.values()], LADO_FINO)), r: R_FINO };
+    return nuevas > 0;
+  }
+
   /** Altitud en un nivel, interpolada. NaN si falta el dato. */
   enNivel(n, lat, lon) {
     const x = (n.dx ? (lon - n.oeste) / n.dx : (teselaX(lon, n.z) - n.x0) * T) - 0.5;
@@ -199,7 +241,8 @@ function anillos(alcance, minimo, razon) {
  */
 export function construyeMalla(elev, { lat, lon, alcance, alturaOjo, pendiente }) {
   const oficial = elev.tieneOficial(lat, lon);
-  elev.capas = oficial ? [elev.oficial, ...elev.niveles] : elev.niveles;
+  const fino = !!elev.fino && !Number.isNaN(elev.enNivel(elev.fino, lat, lon));
+  elev.capas = [...(fino ? [elev.fino] : []), ...(oficial ? [elev.oficial] : []), ...elev.niveles];
   const suelo = elev.altitud(lat, lon, 0);
   if (suelo !== suelo) throw new Error('No hay datos de elevación en este punto');
   const ojo = suelo + alturaOjo;
@@ -209,7 +252,7 @@ export function construyeMalla(elev, { lat, lon, alcance, alturaOjo, pendiente }
     return elev.altitud(ll[0], ll[1], d);
   };
 
-  const ds = Float64Array.of(1, 8, 25, 60, ...anillos(alcance, 12, 0.012)), nr = ds.length, F = FLOTANTES;
+  const ds = Float64Array.of(1, 8, 25, 60, ...anillos(alcance, fino ? 5 : 12, 0.012)), nr = ds.length, F = FLOTANTES;
   const vert = new Float32Array((N_AZ + 1) * nr * F), mx = teselaX(lon, 0), my = teselaY(lat, 0);
   for (let a = 0; a <= N_AZ; a++) {
     const az = (a % N_AZ) / N_AZ * 2 * Math.PI, sn = Math.sin(az), cs = Math.cos(az);
@@ -255,13 +298,13 @@ export function construyeMalla(elev, { lat, lon, alcance, alturaOjo, pendiente }
     ind[p++] = i + 1; ind[p++] = j; ind[p++] = j + 1;
   }
 
-  const { crestas, inicio, horizonte, etiquetas, perfil } = analiza(muestra, ojo, alcance);
-  return { vert, ind, crestas, inicio, horizonte, etiquetas, perfil, suelo, ojo, oficial, pendAqui: pendiente ? pendienteEn(elev, lat, lon, 0) : null };
+  const { crestas, inicio, horizonte, etiquetas, perfil } = analiza(muestra, ojo, alcance, fino);
+  return { vert, ind, crestas, inicio, horizonte, etiquetas, perfil, suelo, ojo, oficial, fino, pendAqui: pendiente ? pendienteEn(elev, lat, lon, 0) : null };
 }
 
 /** Recorre cada rayo hacia fuera y anota qué se ve: crestas, horizonte y puntos con altitud. */
-function analiza(muestra, ojo, alcance) {
-  const ds = anillos(alcance, 10, 0.004), nr = ds.length;
+function analiza(muestra, ojo, alcance, fino) {
+  const ds = anillos(alcance, fino ? 5 : 10, 0.004), nr = ds.length;
   const caidas = ds.map(caida);
   const horizonte = new Float32Array(N_AZ), horD = new Float32Array(N_AZ), horH = new Float32Array(N_AZ);
   const porRayo = [], etiquetas = [];

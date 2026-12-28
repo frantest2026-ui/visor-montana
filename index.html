@@ -43,6 +43,7 @@
         <input id="zona-coordenadas" autocomplete="off" placeholder="40.8502, -3.9561" aria-label="Latitud y longitud de la zona" hidden>
         <label class="linea"><span>Radio</span><select id="zona-radio"><option value="5000">5 km</option><option value="10000" selected>10 km</option><option value="15000">15 km</option></select></label>
         <label class="linea"><span>Incluir el mapa del IGN</span><input type="checkbox" id="zona-mapa" checked></label>
+        <label class="linea"><span>Incluir el relieve de 5 m<br><small>Más detalle a menos de 1,5 km</small></span><input type="checkbox" id="zona-fino"></label>
         <p class="nota" id="zona-peso"></p>
         <button id="zona-baja">Descargar</button>
       </div>
@@ -62,7 +63,7 @@
     <p id="fallo" class="fallo" role="alert"></p>
     <p class="nota"><strong>Es una ayuda, no un instrumento de navegación.</strong> Lleva siempre mapa y otro medio para orientarte.</p>
     <p class="nota">Mapa: MTN. Nombres: NGBE e IGR Hidrografía, datos derivados. Todo CC BY 4.0 ign.es.</p>
-    <p class="nota">Elevación: datos derivados del MDT25 CC BY 4.0 ign.es, en lo más cercano. Resto: Terrain Tiles (Mapzen, AWS). Producido con datos e información de Copernicus financiados por la Unión Europea, capas EU-DEM. SRTM y GMTED2010, cortesía del U.S. Geological Survey. ETOPO1, U.S. National Oceanic and Atmospheric Administration.</p>
+    <p class="nota">Elevación: datos derivados del MDT05 y el MDT25 CC BY 4.0 ign.es, en lo más cercano. Resto: Terrain Tiles (Mapzen, AWS). Producido con datos e información de Copernicus financiados por la Unión Europea, capas EU-DEM. SRTM y GMTED2010, cortesía del U.S. Geological Survey. ETOPO1, U.S. National Oceanic and Atmospheric Administration.</p>
   </div>
 </section>
 
@@ -160,7 +161,7 @@
   <div class="cabecera"><h2>Capas y opciones</h2><button id="cerrar">Cerrar</button></div>
   <h3>Vista</h3>
   <div id="o-tema" class="grupo" role="group" aria-label="Esquema de colores"><button value="dia">Día</button><button value="niebla">Niebla</button><button value="noche">Noche</button></div>
-  <p class="nota">En niebla se rellena el relieve que no se ve. Es una ayuda: no muestra cornisas, grietas ni cortados pequeños.</p>
+  <p class="nota">En niebla se rellena el relieve que no se ve. Es una ayuda: no muestra cornisas, grietas, cortados pequeños ni el estado de la nieve.</p>
   <label class="linea marco"><span><b>Modo guantes</b><small>Botones más grandes. «Salir» pide un segundo toque.</small></span><input type="checkbox" id="o-guantes"></label>
   <h3>Dibujo</h3>
   <div class="dos">
@@ -191,7 +192,7 @@
   <p class="nota"><strong>Ninguna capa indica que un sitio sea seguro.</strong> Una zona sin color también puede tener peligro: los aludes llegan a laderas suaves y al fondo de los valles desde arriba.</p>
   <p class="nota">El color de cada zona es el grado del boletín para su región y su altitud: <span id="escala"></span>. El azul indica que no hay un boletín vigente. El grado describe una región entera, no esa ladera, y en el grado 1 también hay accidentes.</p>
   <p class="nota">Si el boletín da varios grados por horas, orientaciones o lugares, se aplica el mayor a todas las altitudes.</p>
-  <p class="nota">La pendiente se pinta solo hasta 8 km y se calcula con un relieve de 25 m, que suaviza los resaltes: la real puede ser mayor. No tiene en cuenta la nieve, el viento ni la temperatura.</p>
+  <p class="nota">La pendiente se pinta solo hasta 8 km y se mide sobre tramos de 50 m, con un relieve de 5 m a menos de 1,5 km y de 25 m más lejos. Así se suavizan los resaltes: la real puede ser mayor. No tiene en cuenta la nieve, el viento ni la temperatura.</p>
   <p class="nota">Las zonas oficiales son del ICGC, solo cubren Cataluña y se dibujan hasta unos 18 km. En el resto no hay datos, que no es lo mismo que no haber peligro.</p>
   <h3>Boletín de peligro de aludes</h3>
   <div class="enlaces" id="boletines"></div>

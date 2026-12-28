@@ -5,7 +5,7 @@ import { distanciaRumbo } from './geo.js';
 import * as zonas from './zonas.js';
 
 const $ = id => document.getElementById(id);
-const NOMBRES = { todo: 'todo', elevacion: 'relieve', ign: 'relieve de detalle', nombres: 'nombres', rios: 'ríos', aludes: 'zonas de aludes', mapa: 'mapa' };
+const NOMBRES = { todo: 'todo', elevacion: 'relieve', ign: 'relieve de detalle', fino: 'relieve de 5 m', nombres: 'nombres', rios: 'ríos', aludes: 'zonas de aludes', mapa: 'mapa' };
 const tam = b => b < 1e6 ? '<1 MB' : Math.round(b / 1e6) + ' MB';
 
 /** «dame» ofrece {track(), lugares, leeCoordenadas(texto), alcance()}. */
@@ -27,7 +27,7 @@ export function preparaZonas(dame) {
   /** Lo elegido en el formulario, listo para descargar. */
   async function ficha() {
     const v = $('zona-lugar').value, radio = +$('zona-radio').value;
-    const opciones = { mapa: $('zona-mapa').checked, alcance: dame.alcance() };
+    const opciones = { mapa: $('zona-mapa').checked, fino: $('zona-fino').checked, alcance: dame.alcance() };
     const base = { id: Date.now().toString(36), opciones, fecha: Date.now() };
     if (v === 'track') {
       const t = dame.track();
@@ -57,7 +57,7 @@ export function preparaZonas(dame) {
     const centros = v === 'track' ? zonas.centrosTrack(dame.track().puntos) : zonas.centrosCirculo(l.lat, l.lon, +$('zona-radio').value);
     const indice = new Set(await bajaJSON('indice.json').catch(() => []));
     if (n !== cuenta) return;
-    const mb = zonas.estima(zonas.contenido(centros, { mapa: $('zona-mapa').checked, alcance: dame.alcance() }, indice));
+    const mb = zonas.estima(zonas.contenido(centros, { mapa: $('zona-mapa').checked, fino: $('zona-fino').checked, alcance: dame.alcance() }, indice));
     $('zona-peso').textContent = `Ocupará unos ${mb} MB. Mejor con wifi.`;
   }
 
@@ -109,7 +109,10 @@ export function preparaZonas(dame) {
   $('zona-lugar').add(new Option('Alrededor de mí', 'aqui'));
   dame.lugares.forEach((l, i) => $('zona-lugar').add(new Option(l.n, i)));
   $('zona-lugar').add(new Option('Otras coordenadas…', 'propias'));
-  for (const i of ['zona-lugar', 'zona-radio', 'zona-mapa']) $(i).onchange = estima;
+  for (const i of ['zona-radio', 'zona-mapa', 'zona-fino']) $(i).onchange = estima;
+  // En una zona redonda el relieve de 5 m pesa mucho: solo se propone a lo largo de un track.
+  const cambiaLugar = () => { $('zona-fino').checked = $('zona-lugar').value === 'track'; };
+  $('zona-lugar').onchange = () => { cambiaLugar(); estima(); };
   $('zonas').addEventListener('toggle', () => { if ($('zonas').open) { estima(); pinta(); } });
   $('zona-baja').onclick = () => corte ? corte.abort() : baja(ficha);
 
@@ -119,7 +122,7 @@ export function preparaZonas(dame) {
       const op = $('zona-lugar').querySelector('[value=track]');
       if (hay && !op) $('zona-lugar').add(new Option('A lo largo de tu track', 'track'), 0);
       if (!hay) op?.remove();
-      $('zona-lugar').selectedIndex = 0;
+      $('zona-lugar').selectedIndex = 0; cambiaLugar();
       if ($('zonas').open) estima();
     },
   };

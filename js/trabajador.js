@@ -4,7 +4,8 @@ import { Elevacion, construyeMalla } from './terreno.js';
 import { Nomenclator, alturasTrack, bajaRios, nombresVisibles, pendientesTrack, trackEnTerreno } from './nombres.js';
 
 const elev = new Elevacion();
-let cadena = Promise.resolve(), ultimo = 0, bajando = false, noAntesDe = 0;
+let cadena = Promise.resolve(), ultimo = 0;
+const mejoras = { oficial: { bajando: false, noAntesDe: 0 }, fino: { bajando: false, noAntesDe: 0 } };
 const nomenclator = new Nomenclator();
 let vista = null;            // última malla enviada, para situar los nombres
 let rios = null, bajandoRios = false;
@@ -28,7 +29,7 @@ async function trabaja(p) {
     envia(p, total, fallos);
     await enviaNombres();
     if (p.rios) refinaRios(p);
-    if (!elev.tieneOficial(p.lat, p.lon)) refina(p, total, fallos);
+    refina(p, total, fallos);
   } catch (e) {
     self.postMessage({ tipo: 'error', id: p.id, mensaje: e.message });
   }
@@ -36,23 +37,32 @@ async function trabaja(p) {
 
 function envia(p, total, fallos) {
   const { perfil, ...m } = construyeMalla(elev, p);
-  vista = { p, malla: { ojo: m.ojo, perfil, horizonte: m.horizonte.slice() } };
+  vista = { p, total, fallos, malla: { ojo: m.ojo, perfil, horizonte: m.horizonte.slice() } };
   self.postMessage({ tipo: 'malla', id: p.id, ...m, total, fallos, lat: p.lat, lon: p.lon },
     [m.vert.buffer, m.ind.buffer, m.crestas.buffer, m.inicio.buffer, m.horizonte.buffer]);
   enviaTrack();
 }
 
-/** Con el relieve de reserva ya a la vista, pide el oficial y rehace la malla si llega. */
-async function refina(p, total, fallos) {
-  if (bajando || Date.now() < noAntesDe) return;
-  bajando = true;
+/** Con el relieve de reserva ya a la vista, pide el oficial y el de 5 m, y rehace la malla según llegan. */
+function refina(p, total, fallos) {
+  mejora('oficial', () => elev.cargaOficial(p.lat, p.lon), p, total, fallos, elev.tieneOficial(p.lat, p.lon));
+  mejora('fino', () => elev.cargaFino(p.lat, p.lon), p, total, fallos, elev.tieneFino(p.lat, p.lon));
+}
+
+async function mejora(tipo, carga, p, total, fallos, yaEsta) {
+  const e = mejoras[tipo];
+  if (yaEsta || e.bajando || Date.now() < e.noAntesDe) return;
+  e.bajando = true;
   try {
-    await elev.cargaOficial(p.lat, p.lon);
+    const cambia = await carga() !== false;
     // Si entretanto hay otra petición en cola, esa ya usará el dato nuevo.
-    cadena = cadena.then(() => { if (p.id === ultimo) { envia(p, total, fallos); return enviaNombres(); } }).catch(() => {});
+    if (cambia) cadena = cadena.then(() => { if (p.id === ultimo) { envia(p, total, fallos); return enviaNombres(); } }).catch(() => {});
+    if (tipo === 'fino' && !elev.tieneFino(p.lat, p.lon)) e.noAntesDe = Date.now() + 30000; // falta alguna casilla
   } catch {
-    noAntesDe = Date.now() + 30000; // se sigue con la reserva
-  } finally { bajando = false; }
+    e.noAntesDe = Date.now() + 30000; // se sigue con lo que hay
+  } finally { e.bajando = false; }
+  // Si entretanto se ha cambiado de sitio, puede que falte lo de alrededor.
+  if (vista && vista.p.id !== p.id && vista.p.id === ultimo) refina(vista.p, vista.total, vista.fallos);
 }
 
 function enviaTrack() {

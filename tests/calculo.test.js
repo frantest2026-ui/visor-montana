@@ -4,7 +4,7 @@ import { deflateSync } from 'node:zlib';
 import { caida, diferencia, distanciaRumbo, proyector, teselaX, teselaY, RAD } from '../js/geo.js';
 import { leePNG, leeTerrarium } from '../js/png.js';
 import { leeGeoTIFF } from '../js/tiff.js';
-import { FLOTANTES, Elevacion, construyeMalla, N_AZ } from '../js/terreno.js';
+import { FLOTANTES, Elevacion, construyeMalla, suaviza, N_AZ } from '../js/terreno.js';
 import { baseDesdeAngulos, baseMirando, corrige, elevacionDe, ladeoDe, rumboDe, Orientacion } from '../js/orientacion.js';
 
 const cerca = (a, b, tol, m) => assert.ok(Math.abs(a - b) <= tol, `${m || ''} ${a} ≠ ${b} (±${tol})`);
@@ -192,6 +192,38 @@ test('la elevación oficial manda cerca, y los huecos caen en la reserva', async
   cerca(e.altitud(42, -0.93, 6000), 500, 1e-3);
   cerca(e.altitud(42, -1.2, 16000), 500, 1e-3);
   assert.equal(e.tieneOficial(42.05, -1), false);
+});
+
+test('el relieve de 5 m manda en lo inmediato y solo baja casillas nuevas', async () => {
+  const e = inventada(() => 500), pedidas = [];
+  let falla = false;
+  e.baja5 = async (f, c) => {
+    pedidas.push(`${f}_${c}`);
+    if (falla) throw new Error('sin red');
+    return { w: 100, h: 100, m: new Float32Array(10000).fill(620) };
+  };
+  await e.carga(42.01, -1.01, 20000);
+  const p = { lat: 42.01, lon: -1.01, alcance: 20000, alturaOjo: 2 };
+  assert.equal(construyeMalla(e, p).fino, false);
+  await e.cargaFino(42.01, -1.01);
+  assert.ok(e.tieneFino(42.01, -1.01));
+  const m = construyeMalla(e, p), n = pedidas.length;
+  assert.equal(m.fino, true); cerca(m.suelo, 620, 1e-3);
+  cerca(e.altitud(42.01, -1.01 + 1600 / 82700, 1600), 500, 1e-3); // más lejos sigue el otro
+  assert.equal(await e.cargaFino(42.01, -1.01), false);
+  assert.equal(pedidas.length, n); // nada nuevo que bajar
+  falla = true;
+  await e.cargaFino(42.03, -1.01); // al avanzar sin red se conserva lo que sirve
+  assert.ok(new Set(pedidas).size > n && !e.tieneFino(42.03, -1.01));
+  cerca(construyeMalla(e, { ...p, lat: 42.018 }).suelo, 620, 1e-3);
+});
+
+test('suavizar conserva un plano inclinado y respeta los huecos', () => {
+  const w = 20, m = Float32Array.from({ length: w * w }, (_, i) => 100 + 3 * (i % w) + 2 * Math.floor(i / w));
+  m[5 * w + 5] = NaN;
+  const s = suaviza({ w, h: w, m, dx: 1 });
+  cerca(s.m[12 * w + 12], m[12 * w + 12], 1e-3);
+  assert.ok(Number.isNaN(s.m[5 * w + 5])); assert.equal(s.m[5 * w + 6], m[5 * w + 6]); assert.equal(s.dx, 1);
 });
 
 test('una loma inmediata no tapa el paisaje', async () => {

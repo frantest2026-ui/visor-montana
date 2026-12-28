@@ -13,7 +13,7 @@ La guía del proyecto y sus fases están en [CLAUDE.md](CLAUDE.md). Están escri
 
 ## Cómo funciona
 - `js/terreno.js`: descarga la elevación y crea una malla polar alrededor del observador, con curvatura terrestre y refracción. Calcula crestas, horizonte y altitudes visibles.
-- `js/tiff.js`: lee la elevación oficial del IGN. Se usa en los 8 km más cercanos y se mezcla con la de reserva.
+- `js/tiff.js`: lee la elevación oficial del IGN. El MDT25 se usa en los 8 km más cercanos y se mezcla con la de reserva. El MDT05 (5 m) se usa hasta 1,5 km, por casillas fijas de 0,02° (unos 0,4 MB cada una), suavizado porque llega en metros enteros.
 - `js/dibujo.js`: WebGL para el relieve y las curvas; la profundidad oculta lo que queda detrás. Un lienzo 2D para crestas y rótulos.
 - `js/orientacion.js`: el giroscopio da el movimiento y la brújula solo marca el norte. Tras un ajuste manual la brújula deja de corregir, hasta pulsar «Usar brújula». El zoom de «Ajustar» (2× y 4×) amplía a la vez la cámara y el dibujo, y se quita al terminar.
 - `js/nombres.js`: elige los nombres visibles y su importancia, según lo aislada que esté cada cumbre.
@@ -45,7 +45,7 @@ La guía del proyecto y sus fases están en [CLAUDE.md](CLAUDE.md). Están escri
 | Boletines de aludes: Aragón, Aran (CAAML 6) e ICGC (JSON) | Funcionan, con lecturas desde el navegador. Direcciones tomadas de pyAvaCore; no se ha encontrado documentación oficial, así que pueden cambiar. |
 
 ## Límites conocidos
-- Aludes: la pendiente sale de un relieve de 25 m, que suaviza los resaltes, y solo se pinta hasta 8 km. No se calculan zonas de llegada. Fuera de Cataluña no se ha encontrado un servicio oficial de cartografía: se indica «sin datos». Aplicar el grado del boletín a las zonas cartografiadas es una combinación propia, no un producto oficial: el grado describe una región entera.
+- Aludes: la pendiente se mide sobre 50 m, con relieve de 5 m hasta 1,5 km y de 25 m más lejos, lo que suaviza los resaltes, y solo se pinta hasta 8 km. No se calculan zonas de llegada. Fuera de Cataluña no se ha encontrado un servicio oficial de cartografía: se indica «sin datos». Aplicar el grado del boletín a las zonas cartografiadas es una combinación propia, no un producto oficial: el grado describe una región entera.
 - Boletines: se leen los de Aragón, Val d'Aran e ICGC. El ICGC escribe la altitud como texto; si no es una frase inequívoca, el grado mayor se aplica a todas las altitudes. Lo mismo con el límite del bosque y los cambios por horas. Los de AEMET (Navarra, Picos de Europa, Guadarrama) solo se enlazan.
 - Tormentas: se deducen de la lluvia intensa del radar (RainViewer, imágenes cada 10 minutos, alrededor de 1 km por píxel) y de los códigos de tormenta de la previsión (Open-Meteo). No hay detección de rayos. El radar puede no ver la lluvia entre montañas.
 - La llegada supone que la lluvia sigue con el movimiento de la última media hora.

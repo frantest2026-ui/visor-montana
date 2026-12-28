@@ -1,7 +1,7 @@
 // Descarga de zonas para usarlas sin cobertura. Cada zona es una caché del navegador.
 import { conCaches, deRed, guardado, casillas } from './almacen.js';
 import { distanciaRumbo, proyector, RAD } from './geo.js';
-import { LADO_IGN, R_IGN, planes, urlElevacion, urlIGN } from './terreno.js';
+import { LADO_FINO, LADO_IGN, R_FINO, R_IGN, planes, urlElevacion, urlFino, urlIGN } from './terreno.js';
 import { CELDA, LADO_RIOS, pideRios, urlNombres, urlRios } from './nombres.js';
 import { url as urlMapa, ventanas } from './mapa.js';
 import { ZOOMS_ALUDES, urlAludes } from './aludes.js';
@@ -9,7 +9,7 @@ import { ZOOMS_ALUDES, urlAludes } from './aludes.js';
 const PREFIJO = 'zona-', FICHA = 'https://zona.invalid/ficha';
 const R_RIOS_ZONA = 8000;
 // Tamaño medio, en MB, para la estimación previa.
-const PESO = { elevacion: 0.13, ign: 0.4, mapa: 0.01, aludes: 0.03, nombres: 0.02, rios: 0.05 };
+const PESO = { elevacion: 0.13, ign: 0.4, fino: 0.4, mapa: 0.01, aludes: 0.03, nombres: 0.02, rios: 0.05 };
 
 /** Puntos desde los que se podrá mirar, dentro de un círculo. */
 export function centrosCirculo(lat, lon, radio) {
@@ -36,7 +36,7 @@ export function centrosTrack(puntos) {
 }
 
 /** Todo lo que se pedirá desde esos puntos: lista de [tipo, url, datos]. */
-export function contenido(centros, { mapa, alcance }, indiceNombres) {
+export function contenido(centros, { mapa, alcance, fino }, indiceNombres) {
   const m = new Map();
   const pon = (tipo, url, x) => { if (!m.has(url)) m.set(url, [tipo, url, x]); };
   const vistos = new Set();
@@ -48,6 +48,7 @@ export function contenido(centros, { mapa, alcance }, indiceNombres) {
       for (let j = 0; j < p.ny; j++) for (let i = 0; i < p.nx; i++) pon('elevacion', urlElevacion(p.z, p.x0 + i, p.y0 + j));
     }
     for (const [f, c] of casillas(lat, lon, R_IGN, LADO_IGN)) pon('ign', urlIGN(f, c));
+    if (fino) for (const [f, c] of casillas(lat, lon, R_FINO, LADO_FINO)) pon('fino', urlFino(f, c));
     for (const [f, c] of casillas(lat, lon, R_RIOS_ZONA, LADO_RIOS)) pon('rios', urlRios(f, c), [f, c]);
     for (const [f, c] of casillas(lat, lon, alcance, CELDA)) if (indiceNombres.has(`${f}_${c}`)) pon('nombres', urlNombres(`${f}_${c}.json`));
     for (const v of ventanas(lat, lon, ZOOMS_ALUDES)) {
@@ -67,7 +68,7 @@ export function contenido(centros, { mapa, alcance }, indiceNombres) {
     }
   }
   // Primero lo imprescindible: si se interrumpe, queda lo más útil.
-  const orden = ['elevacion', 'nombres', 'ign', 'rios', 'aludes', 'mapa'];
+  const orden = ['elevacion', 'nombres', 'ign', 'rios', 'aludes', 'fino', 'mapa'];
   return [...m.values()].sort((a, b) => orden.indexOf(a[0]) - orden.indexOf(b[0]));
 }
 

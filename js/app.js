@@ -96,7 +96,7 @@ obrero.onmessage = ({ data }) => {
       else { tReintento = 0; intentos = 0; }
       infoMalla = data;
       // Solo cuenta el desnivel de verdad caminado, no el de la demostración.
-      if (modo === 'camara') { andado.anota(data.suelo, data.oficial); andado.pasa(data.lat, data.lon, data.suelo); }
+      if (modo === 'camara') { andado.anota(data.suelo, data.fino ? 5 : data.oficial ? 25 : 0); andado.pasa(data.lat, data.lon, data.suelo); }
       pintaRuta();
       dibujo.sube(data);
       centraImagen(data);
@@ -699,7 +699,7 @@ function estado() {
   if (!modo) return;
   const b = base();
   ponRumbo(b, false);
-  const ign = [infoMalla?.oficial && 'MDT25', opciones.mapa ? 'MTN' : simula && 'PNOA', (opciones.cumbres || opciones.collados || opciones.aguas) && 'NGBE', opciones.aguas && 'IGR Hidrografía'].filter(Boolean);
+  const ign = [infoMalla?.fino && 'MDT05', infoMalla?.oficial && 'MDT25', opciones.mapa ? 'MTN' : simula && 'PNOA', (opciones.cumbres || opciones.collados || opciones.aguas) && 'NGBE', opciones.aguas && 'IGR Hidrografía'].filter(Boolean);
   pon('fuente', `${opciones.aludes ? `Aludes: ICGC CC BY 4.0${boletin?.b && boletin.b.fuente !== 'ICGC' ? `, boletín ${boletin.b.fuente}` : ''} · ` : ''}${ign.length ? ign.join(', ') + ' CC BY 4.0 ign.es · ' : ''}${RESERVA}`);
   const alt = infoMalla ? metros(infoMalla.suelo) : '';
   let aviso = '', grave = false;
