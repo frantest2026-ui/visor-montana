@@ -26,6 +26,21 @@ export function proyector(lat0, lon0) {
   };
 }
 
+/** Inversa de «proyector»: de latitud y longitud a metros (este, norte). */
+export function localizador(lat0, lon0) {
+  const p = proyector(lat0, lon0), ll = [0, 0], s = Math.sin(lat0 * RAD), w = 1 - E2 * s * s;
+  const kn = RAD * A * (1 - E2) / (w * Math.sqrt(w)), ke = RAD * A / Math.sqrt(w) * Math.cos(lat0 * RAD);
+  return (lat, lon, sal) => {
+    let e = (lon - lon0) * ke, n = (lat - lat0) * kn;
+    for (let i = 0; i < 3; i++) {
+      p(e, n, ll);
+      e += (lon - ll[1]) * ke; n += (lat - ll[0]) * kn;
+    }
+    sal[0] = e; sal[1] = n;
+    return sal;
+  };
+}
+
 /** Distancia (m) y rumbo inicial (grados) entre dos puntos, sobre la esfera. */
 export function distanciaRumbo(lat1, lon1, lat2, lon2) {
   const f1 = lat1 * RAD, f2 = lat2 * RAD, dl = (lon2 - lon1) * RAD;

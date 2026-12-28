@@ -1,18 +1,21 @@
 // Dibujo del terreno: WebGL para relieve y curvas, y un lienzo 2D para crestas y rótulos.
 import { RAD, diferencia } from './geo.js';
+import { Mapa } from './mapa.js';
 import { FLOTANTES, N_AZ, N_SECTORES } from './terreno.js';
 
 const VS = `#version 300 es
-layout(location=0) in vec3 p; layout(location=1) in vec2 q;
-uniform mat4 m; out highp float h; out highp float d; out float luz;
-void main(){ h=q.x; luz=q.y; d=length(p.xz); gl_Position=m*vec4(p,1.); }`;
+layout(location=0) in vec3 p; layout(location=1) in vec2 q; layout(location=2) in vec2 t;
+uniform mat4 m; out highp float h; out highp float d; out float luz; out highp vec2 merc;
+void main(){ h=q.x; luz=q.y; merc=t; d=length(p.xz); gl_Position=m*vec4(p,1.); }`;
 
 // El fragmento más cercano sustituye a los demás aunque sea transparente:
 // así lo que queda detrás de una montaña no se dibuja.
 const FS = `#version 300 es
 precision highp float;
-in highp float h; in highp float d; in float luz;
-uniform float paso, grosor, curvas, relieve, alcance; out vec4 color;
+in highp float h; in highp float d; in float luz; in highp vec2 merc;
+uniform float paso, grosor, curvas, relieve, alcance, mapa; uniform vec3 encaje[3];
+uniform sampler2D t0, t1, t2; out vec4 color;
+float borde(vec2 u){ vec2 b=min(u,1.-u); return smoothstep(0.,.04,min(b.x,b.y)); }
 float raya(float v, float fw, float w){ float x=abs(fract(v-.5)-.5)/fw; return 1.-smoothstep(w*.5-.5,w*.5+.5,x); }
 void main(){
   float fw=max(fwidth(h),1e-4), lejos=clamp(d/alcance,0.,1.);
@@ -24,8 +27,16 @@ void main(){
     b*=.35+.95*max(luz,0.);
     c=vec4(mix(b,vec3(.66,.76,.85),.75*sqrt(lejos)),1.);
   }
+  vec2 u0=merc*encaje[0].x+encaje[0].yz, u1=merc*encaje[1].x+encaje[1].yz, u2=merc*encaje[2].x+encaje[2].yz;
+  vec4 m0=texture(t0,u0)*borde(u0), m1=texture(t1,u1)*borde(u1), m2=texture(t2,u2)*borde(u2);
+  if(mapa>0.){
+    vec4 k=m0+(1.-m0.a)*(m1+(1.-m1.a)*m2);
+    k.rgb*=.62+.5*clamp(luz,0.,1.);
+    c=k*mapa+c*(1.-k.a*mapa);
+  }
   if(curvas>.5 && h>.5){
-    float f1=1.-smoothstep(.12,.3,fw/paso), f5=1.-smoothstep(.12,.3,fw/(paso*5.));
+    // Con el mapa, que ya trae sus curvas, solo se dibujan las maestras.
+    float f1=(1.-smoothstep(.12,.3,fw/paso))*(mapa>0.?0.:1.), f5=1.-smoothstep(.12,.3,fw/(paso*5.));
     float cerca=smoothstep(40.,120.,d);
     float n=raya(h/paso,fw/paso,grosor)*f1*.75, g=raya(h/(paso*5.),fw/(paso*5.),grosor*2.)*f5;
     float s=max(raya(h/paso,fw/paso,grosor*3.)*f1*.22, raya(h/(paso*5.),fw/(paso*5.),grosor*4.)*f5*.4)*cerca;
@@ -45,11 +56,14 @@ export class Dibujo {
     this.gl = lienzoGL.getContext('webgl2', { alpha: true, antialias: true, premultipliedAlpha: true });
     if (!this.gl) throw new Error('Este navegador no ofrece WebGL 2');
     this.malla = null;
+    this.nombres = [];
+    this.mapa = new Mapa(this.gl, () => this.alCambiar?.());
     this.prepara();
     // Si el sistema libera la memoria gráfica en segundo plano, se rehace al volver.
     lienzoGL.addEventListener('webglcontextlost', e => e.preventDefault());
     lienzoGL.addEventListener('webglcontextrestored', () => {
       this.prepara();
+      this.mapa.reinicia();
       if (this.malla) this.sube(this.malla);
       this.alRestaurar?.();
     });
@@ -63,22 +77,37 @@ export class Dibujo {
       if (!gl.getShaderParameter(s, gl.COMPILE_STATUS) && !gl.isContextLost()) throw new Error(gl.getShaderInfoLog(s));
     }
     gl.linkProgram(prog); gl.useProgram(prog);
-    this.u = Object.fromEntries(['m', 'paso', 'grosor', 'curvas', 'relieve', 'alcance']
+    this.u = Object.fromEntries(['m', 'paso', 'grosor', 'curvas', 'relieve', 'alcance', 'mapa', 'encaje', 't0', 't1', 't2']
       .map(n => [n, gl.getUniformLocation(prog, n)]));
+    [0, 1, 2].forEach(i => gl.uniform1i(this.u['t' + i], i));
     this.vb = gl.createBuffer(); this.ib = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, this.vb);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.ib);
-    gl.enableVertexAttribArray(0); gl.enableVertexAttribArray(1);
+    gl.enableVertexAttribArray(0); gl.enableVertexAttribArray(1); gl.enableVertexAttribArray(2);
     gl.vertexAttribPointer(0, 3, gl.FLOAT, false, FLOTANTES * 4, 0);
     gl.vertexAttribPointer(1, 2, gl.FLOAT, false, FLOTANTES * 4, 12);
+    gl.vertexAttribPointer(2, 2, gl.FLOAT, false, FLOTANTES * 4, 20);
     gl.enable(gl.DEPTH_TEST);
   }
 
   sube(malla) {
     this.malla = malla;
+    this.ordena();
     const gl = this.gl;
     gl.bufferData(gl.ARRAY_BUFFER, malla.vert, gl.STATIC_DRAW);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, malla.ind, gl.STATIC_DRAW);
+  }
+
+  ponNombres(nombres) { this.nombres = nombres; this.ordena(); }
+
+  /** Junta altitudes y nombres por importancia; un alto con nombre no se rotula dos veces. */
+  ordena() {
+    const cumbres = this.nombres.filter(n => n.tipo === 'cumbre');
+    const altos = (this.malla?.etiquetas || []).map(e => e.tipo !== 'alto' ? e : {
+      ...e, peso: 0.3 * e.peso,
+      conNombre: cumbres.some(c => Math.abs(diferencia(c.az, e.az)) < 1.2 && Math.abs(c.d - e.d) < 0.12 * e.d + 100),
+    });
+    this.rotulos = [...this.nombres, ...altos].sort((x, y) => y.peso - x.peso || x.d - y.d);
   }
 
   mide() {
@@ -109,6 +138,11 @@ export class Dibujo {
     gl.uniform1f(u.curvas, o.curvas ? 1 : 0);
     gl.uniform1f(u.relieve, o.relieve ? 1 : 0);
     gl.uniform1f(u.alcance, o.alcance);
+    gl.uniform1f(u.mapa, o.mapa ? o.mapaOpacidad / 100 : 0);
+    if (o.mapa) {
+      this.mapa.prepara();
+      gl.uniform3fv(u.encaje, this.mapa.encaje(this.malla.lat, this.malla.lon));
+    }
 
     // Solo los sectores que pueden entrar en pantalla.
     const rumbo = Math.atan2(F[0], -F[2]) / RAD, elev = Math.asin(Math.max(-1, Math.min(1, F[1]))) / RAD;
@@ -128,7 +162,7 @@ export class Dibujo {
       return [w / 2 + f * (x * R[0] + y * R[1] + z * R[2]) / p, h / 2 - f * (x * U[0] + y * U[1] + z * U[2]) / p];
     };
     if (o.crestas) this.pintaCrestas(proy, rumbo, margen);
-    if (o.altitudes) this.pintaRotulos(proy, o);
+    this.pintaRotulos(proy, o);
   }
 
   pintaCrestas(proy, rumbo, margen) {
@@ -159,21 +193,50 @@ export class Dibujo {
       puestos.push([x, y, w, h]);
       return true;
     };
-    for (const e of this.malla.etiquetas) {
-      const alto = e.tipo === 'alto';
-      if (!alto && !o.curvas) continue;
+    const riosPuestos = new Set(), textos = []; // los textos van al final, sobre todas las guías
+    const escribe = (...a) => textos.push(a);
+    for (const e of this.rotulos) {
+      const { tipo } = e;
+      if (tipo === 'curva' ? !(o.altitudes && o.curvas) : tipo === 'alto' ? !o.altitudes || (o.cumbres && e.conNombre)
+        : !o[CAPA[tipo]] || (tipo === 'rio' && riosPuestos.has(e.n))) continue;
       const p = proy(...e.p);
-      if (!p) continue;
-      const y = alto ? p[1] - 30 : p[1];
-      if (!libre(p[0], y, alto ? 66 : 74, alto ? 34 : 40)) continue;
+      if (!p || p[0] < 0 || p[0] > this.w || p[1] < 0 || p[1] > this.h) continue;
       g.strokeStyle = 'rgba(0,0,0,.75)'; g.lineWidth = 3;
-      if (alto) {
-        g.beginPath(); g.moveTo(p[0], p[1] - 3); g.lineTo(p[0], p[1] - 14);
-        g.stroke(); g.save(); g.strokeStyle = '#fff'; g.lineWidth = 1.2; g.stroke(); g.restore();
-        this.texto(metros(e.h), p[0], y - 6, '600 13px system-ui', '#fff');
-        this.texto(distancia(e.d), p[0], y + 8, '11px system-ui', '#dfe7ee');
-      } else this.texto(miles(e.h), p[0], p[1], '600 11px system-ui', '#ffd84d');
+      if (tipo === 'curva') {
+        if (libre(p[0], p[1], 74, 40)) escribe(miles(e.h), p[0], p[1], '600 11px system-ui', '#ffd84d');
+        continue;
+      }
+      if (tipo === 'rio' || tipo === 'agua') {
+        const f = 'italic 600 12px system-ui', t = recorta(e.n);
+        g.font = f;
+        if (!libre(p[0], p[1], g.measureText(t).width + 14, 34)) continue;
+        escribe(t, p[0], p[1] - (tipo === 'agua' ? 6 : 0), f, '#8fd3ff');
+        if (tipo === 'agua') escribe(`${this.altura(e)} · ${distancia(e.d)}`, p[0], p[1] + 8, '11px system-ui', '#cfe8f7');
+        else riosPuestos.add(e.n);
+        continue;
+      }
+      // Cumbres, collados y altos sin nombre: rótulo encima, con una guía hasta el punto.
+      const nombre = e.n ? recorta(e.n) : this.altura(e), color = tipo === 'paso' ? '#9ff0c0' : '#fff';
+      const detalle = e.n ? `${this.altura(e)} · ${distancia(e.d)}` : distancia(e.d);
+      const f1 = `600 ${tipo === 'paso' ? 12 : 13}px system-ui`, f2 = '11px system-ui';
+      g.font = f1; const a1 = g.measureText(nombre).width;
+      g.font = f2; const ancho = Math.max(a1, g.measureText(detalle).width) + 12;
+      // Si el sitio está ocupado, prueba algo más arriba.
+      const sube = (tipo === 'cumbre' ? [30, 66, 102] : [30, 66]).find(s => libre(p[0], p[1] - s, ancho, 34));
+      if (!sube) continue;
+      const y = p[1] - sube;
+      g.beginPath(); g.moveTo(p[0], p[1] - 3); g.lineTo(p[0], y + 16);
+      g.stroke(); g.save(); g.strokeStyle = color; g.lineWidth = 1.2; g.stroke(); g.restore();
+      escribe(nombre, p[0], y - 6, f1, color);
+      escribe(detalle, p[0], y + 8, f2, '#dfe7ee');
     }
+    g.strokeStyle = 'rgba(0,0,0,.8)'; g.lineWidth = 3.5;
+    for (const t of textos) this.texto(...t);
+  }
+
+  /** Lejos, el relieve de reserva solo permite dar la altitud aproximada. */
+  altura(e) {
+    return this.malla.oficial && e.d < 6400 ? metros(e.h) : '≈' + metros(Math.round(e.h / 10) * 10);
   }
 
   texto(t, x, y, fuente, color) {
@@ -182,6 +245,8 @@ export class Dibujo {
   }
 }
 
+const CAPA = { cumbre: 'cumbres', paso: 'collados', agua: 'aguas', rio: 'aguas' };
+const recorta = t => t.length > 28 ? t.slice(0, 27) + '…' : t;
 export const miles = n => String(Math.round(n)).replace(/\B(?=(\d{3})+$)/g, '.');
 export const metros = n => miles(n) + ' m';
 export const distancia = d => d < 1000 ? Math.round(d / 10) * 10 + ' m' : (d / 1000).toFixed(d < 10000 ? 1 : 0).replace('.', ',') + ' km';

@@ -11,7 +11,7 @@ const LUGARES = [
 ];
 
 // ---------- Opciones ----------
-const opciones = { crestas: true, curvas: true, altitudes: true, paso: 50, alcance: 50000, opacidad: 90, campo: 65, altura: 2 };
+const opciones = { crestas: true, curvas: true, altitudes: true, cumbres: true, collados: true, aguas: true, mapa: false, mapaOpacidad: 60, paso: 50, alcance: 50000, opacidad: 90, campo: 65, altura: 2 };
 try {
   const g = JSON.parse(localStorage.getItem('visor-opciones') || '{}');
   for (const k in opciones) if (typeof g[k] === typeof opciones[k]) opciones[k] = g[k];
@@ -29,7 +29,7 @@ let ajuste = { rumbo: 0, el: 0, ladeo: 0 };
 let ajustando = false, pendiente = true;
 let gps = null, observador = null, infoMalla = null;
 let flujo = null, vigia = null, despierto = null;
-let textoCarga = '', errorCarga = '', errorGPS = '', errorCamara = '';
+let textoCarga = '', errorCarga = '', errorGPS = '', errorCamara = '', errorNombres = '';
 
 const pide = () => { pendiente = true; };
 const pantalla = () => normaliza360(screen.orientation?.angle ?? window.orientation ?? 0);
@@ -39,7 +39,14 @@ const obrero = new Worker(new URL('./trabajador.js', import.meta.url), { type: '
 let peticion = 0, cargando = false, tReintento = 0;
 obrero.onerror = () => { errorCarga = 'No se ha podido preparar el relieve en este navegador.'; cargando = false; estado(); };
 obrero.onmessage = ({ data }) => {
+  if (data.tipo === 'rios') { $('v-aguas').textContent = data.estado; return; }
   if (data.id !== peticion || !modo) return;
+  if (data.tipo === 'nombres') {
+    dibujo.ponNombres(data.nombres);
+    errorNombres = data.fallo ? 'No se han podido descargar los nombres.' : '';
+    estado(); pide();
+    return;
+  }
   if (data.tipo === 'avance') {
     textoCarga = data.hechas < data.todas ? `Descargando el relieve: ${data.hechas} de ${data.todas}` : 'Calculando lo que se ve…';
   } else {
@@ -52,6 +59,7 @@ obrero.onmessage = ({ data }) => {
       tReintento = data.fallos ? performance.now() + 20000 : 0;
       infoMalla = data;
       dibujo.sube(data);
+      if (opciones.mapa) dibujo.mapa.centra(data.lat, data.lon);
     }
   }
   estado(); pide();
@@ -62,7 +70,7 @@ function pideMalla(lat, lon) {
   observador = { lat, lon };
   cargando = true; tReintento = 0; errorCarga = '';
   textoCarga ||= 'Preparando el relieve…';
-  obrero.postMessage({ id: ++peticion, lat, lon, alcance: opciones.alcance, alturaOjo: opciones.altura });
+  obrero.postMessage({ id: ++peticion, lat, lon, alcance: opciones.alcance, alturaOjo: opciones.altura, rios: opciones.aguas });
   estado();
 }
 const rehazMalla = () => observador && pideMalla(observador.lat, observador.lon);
@@ -128,8 +136,8 @@ function entra(m) {
   ajuste = { rumbo: 0, el: 0, ladeo: 0 };
   aMano = m === 'demo';
   observador = infoMalla = gps = null;
-  errorCarga = errorGPS = errorCamara = textoCarga = '';
-  dibujo.malla = null;
+  errorCarga = errorGPS = errorCamara = errorNombres = textoCarga = '';
+  dibujo.malla = null; dibujo.ponNombres([]);
   document.body.classList.toggle('demo', m === 'demo');
   $('inicio').hidden = true; $('visor').hidden = false;
   $('ajustar').hidden = m === 'demo';
@@ -234,6 +242,22 @@ function cuadro(t) {
   });
 }
 
+function avisoMapa() {
+  const m = dibujo.mapa;
+  if (!opciones.mapa || !m.total) return '';
+  if (m.cargando) return `Descargando el mapa: ${m.hechas} de ${m.total}`;
+  return m.fallos ? `Faltan ${m.fallos} partes del mapa. Al tocar «Mapa» dos veces se vuelve a intentar.` : '';
+}
+
+function ponMapa(si) {
+  opciones.mapa = si;
+  $('mapa').setAttribute('aria-pressed', si);
+  $('o-mapa').checked = si;
+  guarda();
+  if (si && dibujo.malla) dibujo.mapa.centra(dibujo.malla.lat, dibujo.malla.lon);
+  estado(); pide();
+}
+
 const PUNTOS = ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'];
 function pon(id, texto, mal = false) {
   const e = $(id);
@@ -246,12 +270,13 @@ function estado() {
   const b = base();
   const r = b ? Math.round(rumboDe(b)) % 360 : 0;
   pon('rumbo', b ? `${PUNTOS[Math.round(r / 45) % 8]} ${r}°` : '');
-  pon('fuente', infoMalla?.oficial ? `Elevación: MDT25 CC BY 4.0 ign.es (hasta 8 km) · ${RESERVA}` : `Elevación: ${RESERVA}`);
+  const ign = [infoMalla?.oficial && 'MDT25', opciones.mapa && 'MTN', (opciones.cumbres || opciones.collados || opciones.aguas) && 'NGBE', opciones.aguas && 'IGR Hidrografía'].filter(Boolean);
+  pon('fuente', `${ign.length ? ign.join(', ') + ' CC BY 4.0 ign.es · ' : ''}${RESERVA}`);
   const alt = infoMalla ? metros(infoMalla.suelo) : '';
   let aviso = '';
   if (modo === 'demo') {
     pon('gps', alt); pon('brujula', '');
-    aviso = errorCarga || textoCarga;
+    aviso = errorCarga || textoCarga || avisoMapa() || errorNombres;
   } else {
     const pg = gps ? Math.round(gps.precision) : 0;
     pon('gps', gps ? `GPS ±${pg} m${alt ? ' · ' + alt : ''}` : 'GPS: buscando', !gps || pg > 30);
@@ -267,12 +292,14 @@ function estado() {
 
     if (errorGPS) aviso = errorGPS;
     else if (errorCarga || textoCarga) aviso = errorCarga || textoCarga;
+    else if (avisoMapa()) aviso = avisoMapa();
     else if (errorCamara) aviso = errorCamara;
     else if (aMano) aviso = 'El móvil no da su orientación. Puedes mirar alrededor arrastrando.';
     else if (!orient.fijo && orient.norte === null) aviso = 'Este navegador no indica el norte. Con «Ajustar» puedes llevar el dibujo a su sitio.';
     else if (!orient.fijo && !orient.fino) aviso = 'Para fijar el rumbo, sujeta el móvil en vertical y apunta un momento por debajo del horizonte.';
     else if (!orient.fijo && ((conocida && p > 15) || p < 0)) aviso = 'La brújula está poco fina. Suele mejorar al mover el móvil en forma de ocho, lejos de metales.';
     else if (pg > 30) aviso = `La ubicación tiene un margen de ${pg} m: lo cercano puede no coincidir.`;
+    else if (errorNombres) aviso = errorNombres;
   }
   pon('aviso', aviso);
 }
@@ -359,10 +386,16 @@ function ponOpacidad() {
 }
 
 function preparaPanel() {
-  for (const k of ['crestas', 'curvas', 'altitudes']) {
+  for (const k of ['crestas', 'curvas', 'altitudes', 'cumbres', 'collados', 'aguas']) {
     $('o-' + k).checked = opciones[k];
-    $('o-' + k).onchange = e => { opciones[k] = e.target.checked; guarda(); pide(); };
+    $('o-' + k).onchange = e => { opciones[k] = e.target.checked; guarda(); pide(); if (k === 'aguas' && opciones.aguas) rehazMalla(); };
   }
+  $('o-mapa').onchange = e => ponMapa(e.target.checked);
+  $('mapa').setAttribute('aria-pressed', opciones.mapa);
+  $('o-mapa').checked = opciones.mapa;
+  const opMapa = () => { $('v-mapa').textContent = opciones.mapaOpacidad + ' %'; };
+  $('o-mapa-op').value = opciones.mapaOpacidad; opMapa();
+  $('o-mapa-op').oninput = e => { opciones.mapaOpacidad = +e.target.value; opMapa(); guarda(); pide(); };
   $('o-paso').value = opciones.paso;
   $('o-paso').onchange = e => { opciones.paso = +e.target.value; guarda(); pide(); };
   $('o-alcance').value = opciones.alcance;
@@ -387,6 +420,7 @@ $('abrir').onclick = () => {
   empiezaCamara().finally(() => { $('abrir').disabled = false; });
 };
 $('salir').onclick = sale;
+$('mapa').onclick = () => ponMapa(!opciones.mapa);
 $('capas').onclick = () => abrePanel($('panel').hidden);
 $('cerrar').onclick = () => abrePanel(false);
 $('ajustar').onclick = () => { ponAjuste(!ajustando); pide(); };
@@ -401,7 +435,8 @@ addEventListener('resize', () => { if (dibujo) { dibujo.mide(); pide(); } });
 
 try {
   dibujo = new Dibujo($('gl'), $('rotulos'));
-  dibujo.alRestaurar = pide;
+  dibujo.alCambiar = pide;
+  dibujo.alRestaurar = () => { if (opciones.mapa && dibujo.malla) dibujo.mapa.centra(dibujo.malla.lat, dibujo.malla.lon); pide(); };
   dibujo.mide();
   preparaPanel();
   requestAnimationFrame(cuadro);

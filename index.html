@@ -20,7 +20,7 @@
 <section id="inicio">
   <div class="caja">
     <h1>Visor de montaña</h1>
-    <p>Dibuja sobre el paisaje las crestas, las curvas de nivel y las altitudes del terreno que tienes delante.</p>
+    <p>Dibuja sobre el paisaje el relieve, el mapa y los nombres de las cumbres, collados y ríos que tienes delante.</p>
     <button id="abrir" class="principal">Abrir la cámara</button>
     <p class="nota">Pedirá permiso para el movimiento, la cámara y la ubicación. La imagen no sale del móvil. Para descargar el relieve se consulta al IGN y a un servidor de Amazon, que reciben la zona aproximada.</p>
     <h2>Ver una demostración, sin cámara</h2>
@@ -33,6 +33,7 @@
     </div>
     <p id="fallo" class="fallo" role="alert"></p>
     <p class="nota"><strong>Es una ayuda, no un instrumento de navegación.</strong> Lleva siempre mapa y otro medio para orientarte.</p>
+    <p class="nota">Mapa: MTN. Nombres: NGBE e IGR Hidrografía, datos derivados. Todo CC BY 4.0 ign.es.</p>
     <p class="nota">Elevación: datos derivados del MDT25 CC BY 4.0 ign.es, en lo más cercano. Resto: Terrain Tiles (Mapzen, AWS). Producido con datos e información de Copernicus financiados por la Unión Europea, capas EU-DEM. SRTM y GMTED2010, cortesía del U.S. Geological Survey. ETOPO1, U.S. National Oceanic and Atmospheric Administration.</p>
   </div>
 </section>
@@ -52,6 +53,7 @@
     <nav>
       <button id="ajustar" aria-pressed="false">Ajustar</button>
       <button id="deshacer" hidden>Usar brújula</button>
+      <button id="mapa" aria-pressed="false">Mapa</button>
       <button id="capas" aria-expanded="false" aria-controls="panel">Capas</button>
       <button id="salir">Salir</button>
     </nav>
@@ -61,6 +63,12 @@
 
 <section id="panel" hidden aria-label="Capas y opciones">
   <div class="cabecera"><h2>Capas y opciones</h2><button id="cerrar">Cerrar</button></div>
+  <label class="linea"><span>Mapa del IGN</span><input type="checkbox" id="o-mapa"></label>
+  <label class="barra"><span>Opacidad del mapa <output id="v-mapa"></output></span>
+    <input type="range" id="o-mapa-op" min="10" max="100" step="5"></label>
+  <label class="linea"><span>Cumbres</span><input type="checkbox" id="o-cumbres"></label>
+  <label class="linea"><span>Collados y puertos</span><input type="checkbox" id="o-collados"></label>
+  <label class="linea"><span>Ríos y lagos <output id="v-aguas"></output></span><input type="checkbox" id="o-aguas"></label>
   <label class="linea"><span>Crestas y horizonte</span><input type="checkbox" id="o-crestas"></label>
   <label class="linea"><span>Curvas de nivel</span><input type="checkbox" id="o-curvas"></label>
   <label class="linea"><span>Altitudes</span><input type="checkbox" id="o-altitudes"></label>

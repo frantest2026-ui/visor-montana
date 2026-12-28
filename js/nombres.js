@@ -1,0 +1,149 @@
+// Nombres de cumbres, collados, lagos y ríos, y cuáles se ven desde donde está el observador.
+import { RAD, caida, distanciaRumbo, localizador, normaliza360 } from './geo.js';
+import { N_AZ } from './terreno.js';
+
+export const CELDA = 0.5; // grados; los ficheros de datos/nombres van por celdas
+const ALCANCE_MENOR = 15000; // collados, lagos y ríos: más lejos no se distinguen
+const R_RIOS = 12000;
+
+async function bajaJSON(ruta) {
+  const r = await fetch(new URL('../datos/nombres/' + ruta, import.meta.url));
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+}
+
+/** Lugares del nomenclátor a menos de «radio» metros. Las celdas se guardan en memoria. */
+export class Nomenclator {
+  constructor(baja = bajaJSON) { this.baja = baja; this.celdas = new Map(); this.indice = null; }
+
+  async cerca(lat, lon, radio) {
+    this.indice ??= new Set(await this.baja('indice.json'));
+    const dLat = radio / 111000, dLon = dLat / Math.cos(lat * RAD), claves = [];
+    for (let f = Math.floor((lat - dLat) / CELDA); f <= Math.floor((lat + dLat) / CELDA); f++) {
+      for (let c = Math.floor((lon - dLon) / CELDA); c <= Math.floor((lon + dLon) / CELDA); c++) {
+        if (this.indice.has(`${f}_${c}`)) claves.push([f, c]);
+      }
+    }
+    for (const k of this.celdas.keys()) if (!claves.some(([f, c]) => `${f}_${c}` === k)) this.celdas.delete(k);
+    await Promise.all(claves.map(async ([f, c]) => {
+      const k = `${f}_${c}`;
+      if (!this.celdas.has(k)) this.celdas.set(k, await this.baja(k + '.json'));
+    }));
+    const sal = [];
+    for (const [f, c] of claves) {
+      const d = this.celdas.get(`${f}_${c}`);
+      for (const tipo of ['cumbre', 'paso', 'agua']) {
+        for (const [n, y, x] of d[tipo] || []) sal.push({ tipo, n, lat: f * CELDA + y / 1e5, lon: c * CELDA + x / 1e5 });
+      }
+    }
+    return sal;
+  }
+}
+
+const entidad = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+
+/** Ríos de la red hidrográfica del IGN: nombre y puntos del trazado cada 250 m. */
+export function leeRios(xml) {
+  const rios = [];
+  for (const m of xml.split('<wfs:member>').slice(1)) {
+    const nombre = m.match(/<gn:text>([^<]+)/)?.[1].replace(/&(\w+);/g, (t, e) => entidad[e] ?? t).split(/ o |\//)[0];
+    if (!nombre) continue;
+    const puntos = [];
+    for (const [, lista] of m.matchAll(/<gml:posList[^>]*>([^<]+)/g)) {
+      const v = lista.trim().split(/\s+/).map(Number);
+      let ult = null;
+      for (let i = 0; i + 1 < v.length; i += 2) {
+        if (!ult || distanciaRumbo(ult[0], ult[1], v[i], v[i + 1]).d > 250) puntos.push(ult = [v[i], v[i + 1]]);
+      }
+    }
+    rios.push({ n: nombre, puntos });
+  }
+  return rios;
+}
+
+export async function bajaRios(lat, lon) {
+  const dLat = R_RIOS / 111000, dLon = dLat / Math.cos(lat * RAD);
+  const como = p => `<fes:PropertyIsLike wildCard='*' singleChar='?' escapeChar='!'><fes:ValueReference>hy-p:geographicalName/gn:GeographicalName/gn:spelling/gn:SpellingOfName/gn:text</fes:ValueReference><fes:Literal>${p} *</fes:Literal></fes:PropertyIsLike>`;
+  const filtro = `<fes:Filter xmlns:fes='http://www.opengis.net/fes/2.0' xmlns:gml='http://www.opengis.net/gml/3.2' xmlns:gn='http://inspire.ec.europa.eu/schemas/gn/4.0' xmlns:hy-p='http://inspire.ec.europa.eu/schemas/hy-p/4.0'><fes:And><fes:BBOX><fes:ValueReference>hy-p:geometry</fes:ValueReference><gml:Envelope srsName='urn:ogc:def:crs:EPSG::4258'><gml:lowerCorner>${(lat - dLat).toFixed(4)} ${(lon - dLon).toFixed(4)}</gml:lowerCorner><gml:upperCorner>${(lat + dLat).toFixed(4)} ${(lon + dLon).toFixed(4)}</gml:upperCorner></gml:Envelope></fes:BBOX><fes:Or>${como('Río')}${como('Riu')}</fes:Or></fes:And></fes:Filter>`;
+  const r = await fetch('https://servicios.idee.es/wfs-inspire/hidrografia?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature&TYPENAMES=hy-p:Watercourse&COUNT=2000&FILTER=' + encodeURIComponent(filtro),
+    { signal: AbortSignal.timeout?.(30000) });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const xml = await r.text();
+  if (!xml.includes('FeatureCollection')) throw new Error('Respuesta no válida');
+  return leeRios(xml);
+}
+
+/**
+ * Elige los nombres visibles y les da importancia. «malla» trae el perfil de cada rayo:
+ * la mayor pendiente vista hasta cada distancia, que basta para saber si algo queda tapado.
+ */
+export function nombresVisibles(elev, malla, { lat, lon, alcance }, lugares, rios = []) {
+  const { ojo, perfil: { ds, maximos }, horizonte } = malla, nr = ds.length;
+  const aLocal = localizador(lat, lon), en = [0, 0];
+
+  const mira = (la, lo, h) => {
+    aLocal(la, lo, en);
+    const d = Math.hypot(en[0], en[1]), y = h - caida(d) - ojo, s = y / d;
+    const az = normaliza360(Math.atan2(en[0], en[1]) / RAD), a = Math.floor(az * N_AZ / 360) % N_AZ, b = (a + 1) % N_AZ;
+    let i = 0, j = nr; // último anillo claramente por delante del punto
+    const limite = d * 0.985 - 50;
+    while (i < j) { const m = (i + j) >> 1; if (ds[m] < limite) i = m + 1; else j = m; }
+    const tapa = i ? Math.min(maximos[a * nr + i - 1], maximos[b * nr + i - 1]) : -Infinity;
+    return { d, az, s, p: [en[0], y, -en[1]], visible: s > tapa - 0.0008 - 6 / d, cielo: s > Math.min(horizonte[a], horizonte[b]) - 0.0015 };
+  };
+
+  const cumbres = [], sal = [];
+  for (const l of lugares) {
+    aLocal(l.lat, l.lon, en);
+    const d = Math.hypot(en[0], en[1]);
+    if (d < 120 || d > (l.tipo === 'cumbre' ? alcance : Math.min(alcance, ALCANCE_MENOR))) continue;
+    if (l.tipo !== 'cumbre') {
+      const h = elev.altitud(l.lat, l.lon, d), v = h === h && mira(l.lat, l.lon, h);
+      if (v?.visible) sal.push({ ...v, h, n: l.n, tipo: l.tipo, peso: (l.tipo === 'paso' ? 4000 : 3000) / (d + 2000) });
+      continue;
+    }
+    // La cumbre del relieve puede caer a unos metros del punto del nomenclátor.
+    const paso = d < 25000 ? 25 : 45, gLat = paso / 111000, gLon = gLat / Math.cos(l.lat * RAD);
+    let h = -Infinity, mLat, mLon;
+    for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) {
+      const v = elev.altitud(l.lat + i * gLat, l.lon + j * gLon, d);
+      if (v > h) { h = v; mLat = l.lat + i * gLat; mLon = l.lon + j * gLon; }
+    }
+    if (h > -Infinity) cumbres.push({ n: l.n, tipo: 'cumbre', h, ...mira(mLat, mLon, h) });
+  }
+
+  // Importancia: a qué distancia está la siguiente cumbre más alta, vista desde aquí.
+  for (const c of cumbres) {
+    if (!c.visible) continue;
+    let aisla = 20000;
+    for (const o of cumbres) {
+      if (o.h <= c.h + 3) continue;
+      const q = Math.hypot(o.p[0] - c.p[0], o.p[2] - c.p[2]);
+      if (q < aisla) aisla = q;
+    }
+    if (aisla < 60) continue; // el mismo alto con dos nombres: queda el mayor
+    const peso = aisla / (c.d + 2000) * (c.cielo ? 1.6 : 1);
+    if (peso > (c.d > 25000 ? 0.25 : 0.05)) sal.push({ ...c, peso });
+  }
+
+  // De cada río, unos pocos puntos visibles y separados; en pantalla solo se rotula uno.
+  const porRio = new Map();
+  for (const r of rios) for (const [la, lo] of r.puntos) {
+    aLocal(la, lo, en);
+    const d = Math.hypot(en[0], en[1]);
+    if (d < 200 || d > Math.min(alcance, ALCANCE_MENOR)) continue;
+    const h = elev.altitud(la, lo, d), v = h === h && mira(la, lo, h);
+    if (!v?.visible) continue;
+    const lista = porRio.get(r.n) || porRio.set(r.n, []).get(r.n);
+    lista.push({ ...v, h, n: r.n, tipo: 'rio', peso: 5000 / (d + 2000) });
+  }
+  for (const lista of porRio.values()) {
+    const puestos = [];
+    for (const v of lista.sort((x, y) => x.d - y.d)) {
+      if (puestos.length < 12 && puestos.every(o => Math.hypot(o.p[0] - v.p[0], o.p[2] - v.p[2]) > 700)) puestos.push(v);
+    }
+    sal.push(...puestos);
+  }
+  return sal.sort((x, y) => y.peso - x.peso).slice(0, 700)
+    .map(({ n, tipo, h, d, az, p, peso }) => ({ n, tipo, h, d, az, p, peso }));
+}

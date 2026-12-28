@@ -17,7 +17,7 @@ const IGN = 'https://servicios.idee.es/wcs-inspire/mdt?SERVICE=WCS&VERSION=2.0.1
 const R_OFICIAL = 8000, MARGEN_OFICIAL = 1000;
 
 export const N_AZ = 1440; // un rayo cada 0,25°
-export const FLOTANTES = 5; // x, y, z, altitud, sombreado
+export const FLOTANTES = 7; // x, y, z, altitud, sombreado y posición en el mapa (mercator relativa)
 export const N_SECTORES = 24;
 
 async function bajaTesela(z, x, y) {
@@ -165,7 +165,7 @@ export function construyeMalla(elev, { lat, lon, alcance, alturaOjo }) {
   };
 
   const ds = Float64Array.of(1, 8, 25, 60, ...anillos(alcance, 12, 0.012)), nr = ds.length, F = FLOTANTES;
-  const vert = new Float32Array((N_AZ + 1) * nr * F);
+  const vert = new Float32Array((N_AZ + 1) * nr * F), mx = teselaX(lon, 0), my = teselaY(lat, 0);
   for (let a = 0; a <= N_AZ; a++) {
     const az = (a % N_AZ) / N_AZ * 2 * Math.PI, sn = Math.sin(az), cs = Math.cos(az);
     for (let r = 0; r < nr; r++) {
@@ -174,6 +174,8 @@ export function construyeMalla(elev, { lat, lon, alcance, alturaOjo }) {
       vert[k + 1] = h - caida(d) - ojo;
       vert[k + 2] = -d * cs;
       vert[k + 3] = h;
+      vert[k + 5] = teselaX(ll[1], 0) - mx;
+      vert[k + 6] = teselaY(ll[0], 0) - my;
     }
   }
   // El suelo inmediato se dibuja, como mucho, a ras de la línea entre los pies y los 100 m.
@@ -207,8 +209,8 @@ export function construyeMalla(elev, { lat, lon, alcance, alturaOjo }) {
     ind[p++] = i + 1; ind[p++] = j; ind[p++] = j + 1;
   }
 
-  const { crestas, inicio, horizonte, etiquetas } = analiza(muestra, ojo, alcance);
-  return { vert, ind, crestas, inicio, horizonte, etiquetas, suelo, ojo, oficial };
+  const { crestas, inicio, horizonte, etiquetas, perfil } = analiza(muestra, ojo, alcance);
+  return { vert, ind, crestas, inicio, horizonte, etiquetas, perfil, suelo, ojo, oficial };
 }
 
 /** Recorre cada rayo hacia fuera y anota qué se ve: crestas, horizonte y puntos con altitud. */
@@ -217,6 +219,7 @@ function analiza(muestra, ojo, alcance) {
   const caidas = ds.map(caida);
   const horizonte = new Float32Array(N_AZ), horD = new Float32Array(N_AZ), horH = new Float32Array(N_AZ);
   const porRayo = [], etiquetas = [];
+  const maximos = new Float32Array(N_AZ * nr); // mayor pendiente vista hasta cada anillo
   const pto = (a, d, s) => {
     const az = a / N_AZ * 2 * Math.PI;
     return [d * Math.sin(az), s * d, -d * Math.cos(az)];
@@ -228,7 +231,7 @@ function analiza(muestra, ojo, alcance) {
     let max = -Infinity, dMax = 0, hMax = 0, oculto = false, hPrev = NaN, sEtq = -Infinity;
     for (let r = 0; r < nr; r++) {
       const d = ds[r], h = muestra(sn, cs, d);
-      if (h !== h) { hPrev = NaN; continue; }
+      if (h !== h) { hPrev = NaN; maximos[a * nr + r] = max; continue; }
       const s = (h - caidas[r] - ojo) / d;
       if (s >= max) {
         // Lo que asoma por detrás solo cuenta como cresta si hay un hueco apreciable.
@@ -245,6 +248,7 @@ function analiza(muestra, ojo, alcance) {
         }
         max = s; dMax = d; hMax = h; oculto = false;
       } else oculto = true;
+      maximos[a * nr + r] = max;
       hPrev = h;
     }
     lista.push({ d: dMax, s: max });
@@ -287,5 +291,5 @@ function analiza(muestra, ojo, alcance) {
     }
   }
   etiquetas.sort((x, y) => y.peso - x.peso || x.d - y.d);
-  return { crestas: Float32Array.from(seg), inicio, horizonte, etiquetas };
+  return { crestas: Float32Array.from(seg), inicio, horizonte, etiquetas, perfil: { ds, maximos } };
 }
