@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0f1a20">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Visor de montaña</title>
+<meta name="description" content="Dibuja el relieve de España sobre la cámara del móvil: crestas, curvas de nivel y altitudes.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%230f1a20'/><path d='M4 25 13 9l5 8 3-4 7 12' fill='none' stroke='%23ff5a7a' stroke-width='3' stroke-linejoin='round'/></svg>">
+<link rel="stylesheet" href="css/estilo.css">
+</head>
+<body>
+<video id="video" playsinline muted autoplay></video>
+<canvas id="gl"></canvas>
+<canvas id="rotulos"></canvas>
+<div id="gestos"></div>
+
+<section id="inicio">
+  <div class="caja">
+    <h1>Visor de montaña</h1>
+    <p>Dibuja sobre el paisaje las crestas, las curvas de nivel y las altitudes del terreno que tienes delante.</p>
+    <button id="abrir" class="principal">Abrir la cámara</button>
+    <p class="nota">Pedirá permiso para el movimiento, la cámara y la ubicación. La imagen no sale del móvil. Para descargar el relieve se piden a un servidor de Amazon las teselas de tu zona.</p>
+    <h2>Ver una demostración, sin cámara</h2>
+    <div class="fila">
+      <select id="lugar" aria-label="Lugar de la demostración"></select>
+      <button id="demo">Ver</button>
+    </div>
+    <div id="propias" class="fila" hidden>
+      <input id="coordenadas" inputmode="text" autocomplete="off" placeholder="40.8502, -3.9561" aria-label="Latitud y longitud">
+    </div>
+    <p id="fallo" class="fallo" role="alert"></p>
+    <p class="nota"><strong>Es una ayuda, no un instrumento de navegación.</strong> Lleva siempre mapa y otro medio para orientarte.</p>
+    <p class="nota">Elevación: Terrain Tiles (Mapzen, AWS). Producido con datos e información de Copernicus financiados por la Unión Europea, capas EU-DEM. SRTM y GMTED2010, cortesía del U.S. Geological Survey. ETOPO1, U.S. National Oceanic and Atmospheric Administration.</p>
+  </div>
+</section>
+
+<div id="visor" hidden>
+  <header>
+    <div id="estado">
+      <span id="rumbo" class="dato"></span>
+      <span id="gps" class="dato"></span>
+      <span id="brujula" class="dato"></span>
+    </div>
+    <p id="aviso" role="status"></p>
+  </header>
+  <div id="mira" hidden></div>
+  <footer>
+    <p id="ayuda" hidden></p>
+    <nav>
+      <button id="ajustar" aria-pressed="false">Ajustar</button>
+      <button id="deshacer" hidden>Usar brújula</button>
+      <button id="capas" aria-expanded="false" aria-controls="panel">Capas</button>
+      <button id="salir">Salir</button>
+    </nav>
+    <p id="fuente">Elevación: Copernicus EU-DEM · Terrain Tiles (Mapzen, AWS)</p>
+  </footer>
+</div>
+
+<section id="panel" hidden aria-label="Capas y opciones">
+  <div class="cabecera"><h2>Capas y opciones</h2><button id="cerrar">Cerrar</button></div>
+  <label class="linea"><span>Crestas y horizonte</span><input type="checkbox" id="o-crestas"></label>
+  <label class="linea"><span>Curvas de nivel</span><input type="checkbox" id="o-curvas"></label>
+  <label class="linea"><span>Altitudes</span><input type="checkbox" id="o-altitudes"></label>
+  <label class="linea"><span>Separación entre curvas</span>
+    <select id="o-paso"><option value="20">20 m</option><option value="50">50 m</option><option value="100">100 m</option></select></label>
+  <label class="linea"><span>Alcance</span>
+    <select id="o-alcance"><option value="25000">25 km</option><option value="50000">50 km</option><option value="100000">100 km</option></select></label>
+  <label class="barra"><span>Opacidad del dibujo <output id="v-opacidad"></output></span>
+    <input type="range" id="o-opacidad" min="20" max="100" step="5"></label>
+  <label class="barra"><span>Campo de visión de la cámara <output id="v-campo"></output></span>
+    <input type="range" id="o-campo" min="40" max="90" step="0.5"></label>
+  <label class="barra"><span>Altura sobre el suelo <output id="v-altura"></output></span>
+    <input type="range" id="o-altura" min="2" max="60" step="1"></label>
+  <p class="nota">Si el terreno cercano tapa la vista en un mirador o una torre, conviene subir la altura sobre el suelo.</p>
+</section>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

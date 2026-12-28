@@ -1,0 +1,409 @@
+import { RAD, distanciaRumbo, normaliza360 } from './geo.js';
+import { Orientacion, baseMirando, corrige, elevacionDe, rumboDe } from './orientacion.js';
+import { Dibujo, metros } from './dibujo.js';
+
+const $ = id => document.getElementById(id);
+const LUGARES = [
+  { n: 'Peñalara, sierra de Guadarrama', lat: 40.8502, lon: -3.9561, rumbo: 190, el: -4 },
+  { n: 'Ordesa, Pirineo aragonés', lat: 42.6497, lon: -0.0610, rumbo: 105, el: 12 },
+  { n: 'Mulhacén, Sierra Nevada', lat: 37.0534, lon: -3.3114, rumbo: 290, el: -4 },
+  { n: 'Teide, Tenerife', lat: 28.2724, lon: -16.6425, rumbo: 240, el: -8 },
+];
+
+// ---------- Opciones ----------
+const opciones = { crestas: true, curvas: true, altitudes: true, paso: 50, alcance: 50000, opacidad: 90, campo: 65, altura: 2 };
+try {
+  const g = JSON.parse(localStorage.getItem('visor-opciones') || '{}');
+  for (const k in opciones) if (typeof g[k] === typeof opciones[k]) opciones[k] = g[k];
+} catch { /* sin almacenamiento, valen las de fábrica */ }
+opciones.altura = 2; // depende del sitio: no se arrastra de un día a otro
+const guarda = () => { try { localStorage.setItem('visor-opciones', JSON.stringify(opciones)); } catch { /* igual */ } };
+
+// ---------- Estado ----------
+const orient = new Orientacion();
+let dibujo, modo = null;          // null, 'camara' o 'demo'
+let sesion = 0;                   // cambia al entrar o salir; descarta respuestas tardías
+let aMano = false;                // sin sensores: se mira arrastrando
+let mirada = { rumbo: 0, el: 0 };
+let ajuste = { rumbo: 0, el: 0, ladeo: 0 };
+let ajustando = false, pendiente = true;
+let gps = null, observador = null, infoMalla = null;
+let flujo = null, vigia = null, despierto = null;
+let textoCarga = '', errorCarga = '', errorGPS = '', errorCamara = '';
+
+const pide = () => { pendiente = true; };
+const pantalla = () => normaliza360(screen.orientation?.angle ?? window.orientation ?? 0);
+
+// ---------- Terreno ----------
+const obrero = new Worker(new URL('./trabajador.js', import.meta.url), { type: 'module' });
+let peticion = 0, cargando = false, tReintento = 0;
+obrero.onerror = () => { errorCarga = 'No se ha podido preparar el relieve en este navegador.'; cargando = false; estado(); };
+obrero.onmessage = ({ data }) => {
+  if (data.id !== peticion || !modo) return;
+  if (data.tipo === 'avance') {
+    textoCarga = data.hechas < data.todas ? `Descargando el relieve: ${data.hechas} de ${data.todas}` : 'Calculando lo que se ve…';
+  } else {
+    cargando = false; textoCarga = '';
+    if (data.tipo === 'error') {
+      errorCarga = navigator.onLine === false ? 'Sin conexión: no se ha podido descargar el relieve.' : data.mensaje + '. Se volverá a intentar.';
+      tReintento = performance.now() + 15000;
+    } else {
+      errorCarga = data.fallos ? `Faltan ${data.fallos} de ${data.total} partes del relieve: el dibujo puede estar incompleto.` : '';
+      tReintento = data.fallos ? performance.now() + 20000 : 0;
+      infoMalla = data;
+      dibujo.sube(data);
+    }
+  }
+  estado(); pide();
+};
+
+function pideMalla(lat, lon) {
+  observador = { lat, lon };
+  cargando = true; tReintento = 0; errorCarga = '';
+  textoCarga ||= 'Preparando el relieve…';
+  obrero.postMessage({ id: ++peticion, lat, lon, alcance: opciones.alcance, alturaOjo: opciones.altura });
+  estado();
+}
+const rehazMalla = () => observador && pideMalla(observador.lat, observador.lon);
+
+// ---------- Sensores ----------
+function alMover(e) {
+  if (modo !== 'camara') return;
+  orient.relativo(e, pantalla(), performance.now());
+  if (orient.base) { aMano = false; pide(); }
+}
+function alMoverAbs(e) {
+  if (modo !== 'camara') return;
+  orient.absoluto(e, pantalla(), performance.now());
+  if (orient.base) { aMano = false; pide(); }
+}
+addEventListener('deviceorientation', alMover);
+addEventListener('deviceorientationabsolute', alMoverAbs);
+
+function alSituar(p) {
+  const c = p.coords;
+  errorGPS = '';
+  gps = { lat: c.latitude, lon: c.longitude, precision: c.accuracy };
+  if (!observador) pideMalla(gps.lat, gps.lon);
+  else if (!cargando) {
+    // Se rehace al desplazarse de verdad, no por el baile normal del GPS.
+    const { d } = distanciaRumbo(observador.lat, observador.lon, gps.lat, gps.lon);
+    if (d > Math.max(25, gps.precision)) pideMalla(gps.lat, gps.lon);
+    else if (observador.precision > 60 && gps.precision < observador.precision / 3 && d > 10) pideMalla(gps.lat, gps.lon);
+  }
+  observador.precision ??= gps.precision;
+  estado();
+}
+function alFallarGPS(e) {
+  errorGPS = e.code === 1 ? 'Sin permiso de ubicación no se puede saber qué montañas tienes delante. Se activa en los ajustes del navegador.'
+    : 'Buscando la ubicación… A cielo abierto llega antes.';
+  estado();
+}
+
+async function mantenDespierto() {
+  try { despierto = await navigator.wakeLock?.request('screen'); } catch { /* no es imprescindible */ }
+}
+
+async function abreCamara(s) {
+  try {
+    const f = await navigator.mediaDevices.getUserMedia({
+      audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+    });
+    if (s !== sesion) { f.getTracks().forEach(t => t.stop()); return; }
+    flujo = f;
+    $('video').srcObject = f;
+    await $('video').play().catch(() => {});
+  } catch (e) {
+    if (s !== sesion) return;
+    errorCamara = e.name === 'NotAllowedError' ? 'Sin permiso de cámara: se muestra solo el dibujo.' : 'No se ha podido abrir la cámara: se muestra solo el dibujo.';
+  }
+  estado(); pide();
+}
+
+// ---------- Entrar y salir ----------
+function entra(m) {
+  modo = m; sesion++;
+  orient.reinicia();
+  ajuste = { rumbo: 0, el: 0, ladeo: 0 };
+  aMano = m === 'demo';
+  observador = infoMalla = gps = null;
+  errorCarga = errorGPS = errorCamara = textoCarga = '';
+  dibujo.malla = null;
+  document.body.classList.toggle('demo', m === 'demo');
+  $('inicio').hidden = true; $('visor').hidden = false;
+  $('ajustar').hidden = m === 'demo';
+  ponAjuste(false);
+  dibujo.mide();
+}
+
+async function empiezaCamara() {
+  $('fallo').textContent = '';
+  if (!window.isSecureContext || !navigator.mediaDevices || !navigator.geolocation) {
+    $('fallo').textContent = 'La cámara y la ubicación necesitan una dirección que empiece por https. La demostración sí funciona aquí.';
+    return;
+  }
+  // En iPhone este permiso debe pedirse lo primero, dentro del propio toque.
+  let sensores = true;
+  if (typeof DeviceOrientationEvent !== 'undefined' && DeviceOrientationEvent.requestPermission) {
+    sensores = await DeviceOrientationEvent.requestPermission().then(r => r === 'granted', () => false);
+  }
+  entra('camara');
+  const s = sesion;
+  mirada = { rumbo: 0, el: 0 };
+  setTimeout(() => {
+    if (s === sesion && !orient.base) { aMano = true; estado(); pide(); }
+  }, sensores ? 2500 : 0);
+  errorGPS = 'Buscando la ubicación…';
+  estado();
+  mantenDespierto();
+  await abreCamara(s);
+  if (s === sesion) vigia = navigator.geolocation.watchPosition(alSituar, alFallarGPS, { enableHighAccuracy: true, maximumAge: 5000, timeout: 30000 });
+}
+
+function empiezaDemo() {
+  $('fallo').textContent = '';
+  const i = $('lugar').value;
+  let l = LUGARES[i];
+  if (!l) {
+    const m = $('coordenadas').value.trim().match(/^(-?\d+(?:[.,]\d+)?)\s*[,;\s]\s*(-?\d+(?:[.,]\d+)?)$/);
+    const lat = m && +m[1].replace(',', '.'), lon = m && +m[2].replace(',', '.');
+    if (!m || Math.abs(lat) > 80 || Math.abs(lon) > 180) {
+      $('fallo').textContent = 'Escribe la latitud y la longitud, por ejemplo: 40.8502, -3.9561';
+      return;
+    }
+    l = { lat, lon, rumbo: 0, el: 0 };
+  }
+  entra('demo');
+  mirada = { rumbo: l.rumbo, el: l.el };
+  pideMalla(l.lat, l.lon);
+}
+
+function sale() {
+  modo = null; sesion++; peticion++; cargando = false;
+  flujo?.getTracks().forEach(t => t.stop());
+  flujo = null; $('video').srcObject = null;
+  if (vigia !== null) navigator.geolocation.clearWatch(vigia);
+  vigia = null;
+  despierto?.release().catch(() => {}); despierto = null;
+  document.body.classList.remove('demo');
+  dibujo.malla = null; dibujo.limpia();
+  abrePanel(false);
+  $('visor').hidden = true; $('inicio').hidden = false;
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden || modo !== 'camara') return;
+  mantenDespierto();
+  if (flujo && flujo.getVideoTracks().every(t => t.readyState === 'ended')) abreCamara(sesion);
+  else $('video').play().catch(() => {});
+  pide();
+});
+
+// ---------- Vista ----------
+/** Focal en píxeles CSS, según cómo recorta la pantalla la imagen de la cámara. */
+function focal() {
+  const v = $('video'), w = innerWidth, h = innerHeight;
+  let largo = Math.max(w, h);
+  if (modo === 'camara' && v.videoWidth) {
+    largo = Math.max(v.videoWidth, v.videoHeight) * Math.max(w / v.videoWidth, h / v.videoHeight);
+  }
+  return largo / 2 / Math.tan(opciones.campo * RAD / 2);
+}
+
+function base() {
+  if (aMano) return corrige(baseMirando(mirada.rumbo, mirada.el), 0, 0, ajuste.ladeo);
+  const b = orient.actual();
+  return b && corrige(b, ajuste.rumbo, ajuste.el, ajuste.ladeo);
+}
+
+let tTexto = 0;
+function cuadro(t) {
+  requestAnimationFrame(cuadro);
+  if (!modo) return;
+  if (tReintento && t > tReintento && !cargando) rehazMalla();
+  if (t - tTexto > 250) { tTexto = t; estado(); }
+  if (!pendiente) return;
+  pendiente = false;
+  const b = base();
+  if (!b) { dibujo.limpia(); return; }
+  dibujo.pinta(b, focal(), {
+    ...opciones, relieve: modo === 'demo',
+    arriba: $('visor').firstElementChild.getBoundingClientRect().bottom + 14,
+    abajo: innerHeight - $('visor').lastElementChild.getBoundingClientRect().top + 10,
+  });
+}
+
+const PUNTOS = ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'];
+function pon(id, texto, mal = false) {
+  const e = $(id);
+  if (e.textContent !== texto) e.textContent = texto;
+  e.classList.toggle('mal', mal);
+}
+
+function estado() {
+  if (!modo) return;
+  const b = base();
+  const r = b ? Math.round(rumboDe(b)) % 360 : 0;
+  pon('rumbo', b ? `${PUNTOS[Math.round(r / 45) % 8]} ${r}°` : '');
+  const alt = infoMalla ? metros(infoMalla.suelo) : '';
+  let aviso = '';
+  if (modo === 'demo') {
+    pon('gps', alt); pon('brujula', '');
+    aviso = errorCarga || textoCarga;
+  } else {
+    const pg = gps ? Math.round(gps.precision) : 0;
+    pon('gps', gps ? `GPS ±${pg} m${alt ? ' · ' + alt : ''}` : 'GPS: buscando', !gps || pg > 30);
+    const p = orient.precision, conocida = p != null && p >= 0;
+    let bien = true, tb;
+    if (aMano) { tb = 'Sin sensores'; bien = false; }
+    else if (orient.fijo) tb = 'Ajustado a mano';
+    else if (orient.norte === null) { tb = 'Brújula: sin norte'; bien = false; }
+    else if (!orient.fino) { tb = 'Brújula: sin fijar'; bien = false; }
+    else if (conocida) { tb = `Brújula ±${Math.round(p)}°`; bien = p <= 15; }
+    else { tb = 'Brújula: precisión desconocida'; bien = false; }
+    pon('brujula', tb, !bien);
+
+    if (errorGPS) aviso = errorGPS;
+    else if (errorCarga || textoCarga) aviso = errorCarga || textoCarga;
+    else if (errorCamara) aviso = errorCamara;
+    else if (aMano) aviso = 'El móvil no da su orientación. Puedes mirar alrededor arrastrando.';
+    else if (!orient.fijo && orient.norte === null) aviso = 'Este navegador no indica el norte. Con «Ajustar» puedes llevar el dibujo a su sitio.';
+    else if (!orient.fijo && !orient.fino) aviso = 'Para fijar el rumbo, sujeta el móvil en vertical y apunta un momento por debajo del horizonte.';
+    else if (!orient.fijo && ((conocida && p > 15) || p < 0)) aviso = 'La brújula está poco fina. Suele mejorar al mover el móvil en forma de ocho, lejos de metales.';
+    else if (pg > 30) aviso = `La ubicación tiene un margen de ${pg} m: lo cercano puede no coincidir.`;
+  }
+  pon('aviso', aviso);
+}
+
+// ---------- Ajuste con los dedos ----------
+function ponAjuste(si) {
+  ajustando = si;
+  $('ajustar').setAttribute('aria-pressed', si);
+  $('ajustar').textContent = si ? 'Listo' : 'Ajustar';
+  $('mira').hidden = !si;
+  $('deshacer').hidden = !si || !(orient.fijo || ajuste.el || ajuste.ladeo);
+  $('ayuda').hidden = !(si || modo === 'demo');
+  $('ayuda').textContent = si
+    ? 'Arrastra hasta que la línea roja coincida con las cumbres. Con dos dedos cambias el tamaño y el ladeo.'
+    : 'Arrastra para mirar alrededor. Con dos dedos cambias el tamaño.';
+}
+
+const dedos = new Map(), zona = $('gestos');
+zona.addEventListener('pointerdown', e => {
+  dedos.set(e.pointerId, [e.clientX, e.clientY]);
+  try { zona.setPointerCapture(e.pointerId); } catch { /* puntero ya liberado */ }
+  abrePanel(false);
+});
+for (const n of ['pointerup', 'pointercancel']) zona.addEventListener(n, e => {
+  dedos.delete(e.pointerId);
+  if (ajustando) ponAjuste(true);
+  guarda();
+});
+zona.addEventListener('pointermove', e => {
+  const antes = dedos.get(e.pointerId);
+  if (!antes) return;
+  const ahora = [e.clientX, e.clientY];
+  dedos.set(e.pointerId, ahora);
+  if (!modo || !(ajustando || aMano)) return;
+  if (dedos.size === 1) mueve(ahora[0] - antes[0], ahora[1] - antes[1]);
+  else if (dedos.size === 2) {
+    const otro = [...dedos.entries()].find(([id]) => id !== e.pointerId)[1];
+    const v0 = [antes[0] - otro[0], antes[1] - otro[1]], v1 = [ahora[0] - otro[0], ahora[1] - otro[1]];
+    const l0 = Math.hypot(...v0), l1 = Math.hypot(...v1);
+    if (l0 < 20 || l1 < 20) return;
+    ponCampo(2 * Math.atan(Math.tan(opciones.campo * RAD / 2) * l0 / l1) / RAD);
+    if (modo === 'camara') {
+      const giro = Math.atan2(v0[0] * v1[1] - v0[1] * v1[0], v0[0] * v1[0] + v0[1] * v1[1]) / RAD;
+      ajuste.ladeo = Math.max(-15, Math.min(15, ajuste.ladeo + giro));
+    }
+  }
+  pide();
+});
+zona.addEventListener('wheel', e => {
+  if (modo && (ajustando || aMano)) { ponCampo(opciones.campo * Math.exp(e.deltaY / 1000)); guarda(); }
+}, { passive: true });
+
+/** El dibujo sigue al dedo. */
+function mueve(dx, dy) {
+  const f = focal(), b = base();
+  if (!b) return;
+  const el = elevacionDe(b);
+  const dr = -dx / f / RAD / Math.max(0.25, Math.cos(el * RAD)), de = dy / f / RAD;
+  if (aMano) {
+    mirada.rumbo = normaliza360(mirada.rumbo + dr);
+    mirada.el = Math.max(-85, Math.min(85, mirada.el + de));
+  } else {
+    orient.fijo = true;
+    ajuste.rumbo += dr;
+    ajuste.el = Math.max(-30, Math.min(30, ajuste.el + de));
+  }
+}
+
+function ponCampo(v) {
+  opciones.campo = Math.max(40, Math.min(90, v));
+  $('o-campo').value = opciones.campo;
+  $('v-campo').textContent = Math.round(opciones.campo) + '°';
+  pide();
+}
+
+// ---------- Panel ----------
+function abrePanel(si) {
+  $('panel').hidden = !si;
+  $('capas').setAttribute('aria-expanded', si);
+}
+function ponOpacidad() {
+  $('v-opacidad').textContent = opciones.opacidad + ' %';
+  $('gl').style.opacity = $('rotulos').style.opacity = opciones.opacidad / 100;
+}
+
+function preparaPanel() {
+  for (const k of ['crestas', 'curvas', 'altitudes']) {
+    $('o-' + k).checked = opciones[k];
+    $('o-' + k).onchange = e => { opciones[k] = e.target.checked; guarda(); pide(); };
+  }
+  $('o-paso').value = opciones.paso;
+  $('o-paso').onchange = e => { opciones.paso = +e.target.value; guarda(); pide(); };
+  $('o-alcance').value = opciones.alcance;
+  $('o-alcance').onchange = e => { opciones.alcance = +e.target.value; guarda(); rehazMalla(); };
+  $('o-opacidad').value = opciones.opacidad; ponOpacidad();
+  $('o-opacidad').oninput = e => { opciones.opacidad = +e.target.value; ponOpacidad(); guarda(); };
+  ponCampo(opciones.campo);
+  $('o-campo').oninput = e => { ponCampo(+e.target.value); guarda(); };
+  const altura = () => { $('v-altura').textContent = opciones.altura + ' m'; };
+  $('o-altura').value = opciones.altura; altura();
+  $('o-altura').oninput = e => { opciones.altura = +e.target.value; altura(); };
+  $('o-altura').onchange = rehazMalla;
+}
+
+// ---------- Arranque ----------
+LUGARES.forEach((l, i) => $('lugar').add(new Option(l.n, i)));
+$('lugar').add(new Option('Otras coordenadas…', 'propias'));
+$('lugar').onchange = () => { $('propias').hidden = $('lugar').value !== 'propias'; };
+$('demo').onclick = empiezaDemo;
+$('abrir').onclick = () => {
+  $('abrir').disabled = true;
+  empiezaCamara().finally(() => { $('abrir').disabled = false; });
+};
+$('salir').onclick = sale;
+$('capas').onclick = () => abrePanel($('panel').hidden);
+$('cerrar').onclick = () => abrePanel(false);
+$('ajustar').onclick = () => { ponAjuste(!ajustando); pide(); };
+$('deshacer').onclick = () => {
+  ajuste = { rumbo: 0, el: 0, ladeo: 0 };
+  orient.fijo = false;
+  orient.fino = orient.absoluta; // vuelve a tomar el norte con la próxima lectura fiable
+  ponAjuste(true); pide();
+};
+$('video').addEventListener('resize', pide);
+addEventListener('resize', () => { if (dibujo) { dibujo.mide(); pide(); } });
+
+try {
+  dibujo = new Dibujo($('gl'), $('rotulos'));
+  dibujo.alRestaurar = pide;
+  dibujo.mide();
+  preparaPanel();
+  requestAnimationFrame(cuadro);
+} catch (e) {
+  $('fallo').textContent = e.message + '. Conviene actualizar el navegador.';
+  $('abrir').disabled = $('demo').disabled = true;
+}
