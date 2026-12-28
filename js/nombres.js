@@ -1,16 +1,15 @@
 // Nombres de cumbres, collados, lagos y ríos, y cuáles se ven desde donde está el observador.
 import { RAD, caida, distanciaRumbo, localizador, normaliza360 } from './geo.js';
+import { casillas, deRed, guardado, trae } from './almacen.js';
 import { CERCA, N_AZ } from './terreno.js';
 
 export const CELDA = 0.5; // grados; los ficheros de datos/nombres van por celdas
 const ALCANCE_MENOR = 15000; // collados, lagos y ríos: más lejos no se distinguen
 const R_RIOS = 12000;
+export const LADO_RIOS = 0.2; // grados: casillas de las zonas guardadas
 
-async function bajaJSON(ruta) {
-  const r = await fetch(new URL('../datos/nombres/' + ruta, import.meta.url));
-  if (!r.ok) throw new Error('HTTP ' + r.status);
-  return r.json();
-}
+export const urlNombres = ruta => new URL('../datos/nombres/' + ruta, import.meta.url).href;
+export const bajaJSON = async ruta => (await trae(urlNombres(ruta))).json();
 
 /** Lugares del nomenclátor a menos de «radio» metros. Las celdas se guardan en memoria. */
 export class Nomenclator {
@@ -18,20 +17,18 @@ export class Nomenclator {
 
   async cerca(lat, lon, radio) {
     this.indice ??= new Set(await this.baja('indice.json'));
-    const dLat = radio / 111000, dLon = dLat / Math.cos(lat * RAD), claves = [];
-    for (let f = Math.floor((lat - dLat) / CELDA); f <= Math.floor((lat + dLat) / CELDA); f++) {
-      for (let c = Math.floor((lon - dLon) / CELDA); c <= Math.floor((lon + dLon) / CELDA); c++) {
-        if (this.indice.has(`${f}_${c}`)) claves.push([f, c]);
-      }
-    }
+    const claves = casillas(lat, lon, radio, CELDA).filter(([f, c]) => this.indice.has(`${f}_${c}`));
     for (const k of this.celdas.keys()) if (!claves.some(([f, c]) => `${f}_${c}` === k)) this.celdas.delete(k);
+    let error;
     await Promise.all(claves.map(async ([f, c]) => {
       const k = `${f}_${c}`;
-      if (!this.celdas.has(k)) this.celdas.set(k, await this.baja(k + '.json'));
+      if (!this.celdas.has(k)) try { this.celdas.set(k, await this.baja(k + '.json')); } catch (e) { error = e; }
     }));
+    // Sin cobertura puede faltar alguna celda lejana: se usa lo que haya.
+    if (claves.length && !this.celdas.size) throw error;
     const sal = [];
     for (const [f, c] of claves) {
-      const d = this.celdas.get(`${f}_${c}`);
+      const d = this.celdas.get(`${f}_${c}`) || {};
       for (const tipo of ['cumbre', 'paso', 'agua']) {
         for (const [n, y, x] of d[tipo] || []) sal.push({ tipo, n, lat: f * CELDA + y / 1e5, lon: c * CELDA + x / 1e5 });
       }
@@ -53,7 +50,9 @@ export function leeRios(xml) {
       const v = lista.trim().split(/\s+/).map(Number);
       let ult = null;
       for (let i = 0; i + 1 < v.length; i += 2) {
-        if (!ult || distanciaRumbo(ult[0], ult[1], v[i], v[i + 1]).d > 250) puntos.push(ult = [v[i], v[i + 1]]);
+        if (!ult || distanciaRumbo(ult[0], ult[1], v[i], v[i + 1]).d > 250) {
+          puntos.push(ult = [+v[i].toFixed(5), +v[i + 1].toFixed(5)]);
+        }
       }
     }
     rios.push({ n: nombre, puntos });
@@ -61,16 +60,31 @@ export function leeRios(xml) {
   return rios;
 }
 
-export async function bajaRios(lat, lon) {
-  const dLat = R_RIOS / 111000, dLon = dLat / Math.cos(lat * RAD);
+function urlCuadroRios(s, o, n, e) {
   const como = p => `<fes:PropertyIsLike wildCard='*' singleChar='?' escapeChar='!'><fes:ValueReference>hy-p:geographicalName/gn:GeographicalName/gn:spelling/gn:SpellingOfName/gn:text</fes:ValueReference><fes:Literal>${p} *</fes:Literal></fes:PropertyIsLike>`;
-  const filtro = `<fes:Filter xmlns:fes='http://www.opengis.net/fes/2.0' xmlns:gml='http://www.opengis.net/gml/3.2' xmlns:gn='http://inspire.ec.europa.eu/schemas/gn/4.0' xmlns:hy-p='http://inspire.ec.europa.eu/schemas/hy-p/4.0'><fes:And><fes:BBOX><fes:ValueReference>hy-p:geometry</fes:ValueReference><gml:Envelope srsName='urn:ogc:def:crs:EPSG::4258'><gml:lowerCorner>${(lat - dLat).toFixed(4)} ${(lon - dLon).toFixed(4)}</gml:lowerCorner><gml:upperCorner>${(lat + dLat).toFixed(4)} ${(lon + dLon).toFixed(4)}</gml:upperCorner></gml:Envelope></fes:BBOX><fes:Or>${como('Río')}${como('Riu')}</fes:Or></fes:And></fes:Filter>`;
-  const r = await fetch('https://servicios.idee.es/wfs-inspire/hidrografia?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature&TYPENAMES=hy-p:Watercourse&COUNT=2000&FILTER=' + encodeURIComponent(filtro),
-    { signal: AbortSignal.timeout?.(30000) });
-  if (!r.ok) throw new Error('HTTP ' + r.status);
-  const xml = await r.text();
+  const filtro = `<fes:Filter xmlns:fes='http://www.opengis.net/fes/2.0' xmlns:gml='http://www.opengis.net/gml/3.2' xmlns:gn='http://inspire.ec.europa.eu/schemas/gn/4.0' xmlns:hy-p='http://inspire.ec.europa.eu/schemas/hy-p/4.0'><fes:And><fes:BBOX><fes:ValueReference>hy-p:geometry</fes:ValueReference><gml:Envelope srsName='urn:ogc:def:crs:EPSG::4258'><gml:lowerCorner>${s.toFixed(4)} ${o.toFixed(4)}</gml:lowerCorner><gml:upperCorner>${n.toFixed(4)} ${e.toFixed(4)}</gml:upperCorner></gml:Envelope></fes:BBOX><fes:Or>${como('Río')}${como('Riu')}</fes:Or></fes:And></fes:Filter>`;
+  return 'https://servicios.idee.es/wfs-inspire/hidrografia?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature&TYPENAMES=hy-p:Watercourse&COUNT=2000&FILTER=' + encodeURIComponent(filtro);
+}
+
+async function deCuadro(url) {
+  const xml = await (await deRed(url, 40000)).text();
   if (!xml.includes('FeatureCollection')) throw new Error('Respuesta no válida');
   return leeRios(xml);
+}
+
+/** En las zonas guardadas, cada casilla se identifica por su consulta pero contiene los ríos ya leídos. */
+export const urlRios = (f, c) => urlCuadroRios(f * LADO_RIOS, c * LADO_RIOS, (f + 1) * LADO_RIOS, (c + 1) * LADO_RIOS);
+export const pideRios = (f, c) => deCuadro(urlRios(f, c));
+
+export async function bajaRios(lat, lon) {
+  const g = await Promise.all(casillas(lat, lon, 8000, LADO_RIOS).map(async ([f, c]) => (await guardado(urlRios(f, c)))?.json()));
+  const hay = g.filter(Boolean);
+  if (hay.length && hay.length === g.length) return hay.flat();
+  const dLat = R_RIOS / 111000, dLon = dLat / Math.cos(lat * RAD);
+  try { return await deCuadro(urlCuadroRios(lat - dLat, lon - dLon, lat + dLat, lon + dLon)); } catch (e) {
+    if (!hay.length) throw e;
+    return hay.flat();
+  }
 }
 
 /**

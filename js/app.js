@@ -2,6 +2,7 @@ import { RAD, distanciaRumbo, normaliza360 } from './geo.js';
 import { Orientacion, baseMirando, corrige, elevacionDe, rumboDe } from './orientacion.js';
 import { Dibujo, distancia, metros } from './dibujo.js';
 import { Track, leeGPX } from './track.js';
+import { preparaZonas } from './panelzonas.js';
 
 const $ = id => document.getElementById(id);
 const LUGARES = [
@@ -12,7 +13,7 @@ const LUGARES = [
 ];
 
 // ---------- Opciones ----------
-const opciones = { crestas: true, curvas: true, altitudes: true, cumbres: true, collados: true, aguas: true, track: true, mapa: false, mapaOpacidad: 60, paso: 50, alcance: 50000, opacidad: 90, campo: 65, altura: 2 };
+const opciones = { crestas: true, curvas: true, altitudes: true, cumbres: true, collados: true, aguas: true, track: true, mapa: false, mapaOpacidad: 60, paso: 50, alcance: 50000, ahorro: true, sonido: true, opacidad: 90, campo: 65, altura: 2 };
 try {
   const g = JSON.parse(localStorage.getItem('visor-opciones') || '{}');
   for (const k in opciones) if (typeof g[k] === typeof opciones[k]) opciones[k] = g[k];
@@ -27,7 +28,9 @@ let sesion = 0;                   // cambia al entrar o salir; descarta respuest
 let aMano = false;                // sin sensores: se mira arrastrando
 let mirada = { rumbo: 0, el: 0 };
 let ajuste = { rumbo: 0, el: 0, ladeo: 0 };
-let ajustando = false, pendiente = true;
+let ajustando = false, pendiente = true, movido = false;
+let reposo = null, tAbajo = 0;    // null, 'auto' (mirando al suelo) o 'manual'
+let intentos = 0;                 // reintentos seguidos de descarga, para espaciarlos
 let gps = null, observador = null, infoMalla = null;
 let flujo = null, vigia = null, despierto = null;
 let textoCarga = '', errorCarga = '', errorGPS = '', errorCamara = '', errorNombres = '';
@@ -59,15 +62,16 @@ obrero.onmessage = ({ data }) => {
     return;
   }
   if (data.tipo === 'avance') {
-    textoCarga = data.hechas < data.todas ? `Descargando el relieve: ${data.hechas} de ${data.todas}` : 'Calculando lo que se ve…';
+    textoCarga = data.hechas < data.todas ? `Cargando el relieve: ${data.hechas} de ${data.todas}` : 'Calculando lo que se ve…';
   } else {
     cargando = false; textoCarga = '';
     if (data.tipo === 'error') {
       errorCarga = navigator.onLine === false ? 'Sin conexión: no se ha podido descargar el relieve.' : data.mensaje + '. Se volverá a intentar.';
-      tReintento = performance.now() + 15000;
+      tReintento = proximo();
     } else {
       errorCarga = data.fallos ? `Faltan ${data.fallos} de ${data.total} partes del relieve: el dibujo puede estar incompleto.` : '';
-      tReintento = data.fallos ? performance.now() + 20000 : 0;
+      if (data.fallos) tReintento = proximo();
+      else { tReintento = 0; intentos = 0; }
       infoMalla = data;
       dibujo.sube(data);
       if (opciones.mapa) dibujo.mapa.centra(data.lat, data.lon);
@@ -76,6 +80,9 @@ obrero.onmessage = ({ data }) => {
   estado(); pide();
 };
 const RESERVA = 'Copernicus EU-DEM · Terrain Tiles (Mapzen, AWS)';
+
+/** Sin cobertura, insistir a menudo solo gasta batería: 15 s, 30 s… hasta 5 minutos. */
+const proximo = () => performance.now() + Math.min(300000, 15000 * 2 ** intentos++);
 
 function pideMalla(lat, lon) {
   observador = { lat, lon };
@@ -90,12 +97,12 @@ const rehazMalla = () => observador && pideMalla(observador.lat, observador.lon)
 function alMover(e) {
   if (modo !== 'camara') return;
   orient.relativo(e, pantalla(), performance.now());
-  if (orient.base) { aMano = false; pide(); }
+  if (orient.base) { aMano = false; movido = true; }
 }
 function alMoverAbs(e) {
   if (modo !== 'camara') return;
   orient.absoluto(e, pantalla(), performance.now());
-  if (orient.base) { aMano = false; pide(); }
+  if (orient.base) { aMano = false; movido = true; }
 }
 addEventListener('deviceorientation', alMover);
 addEventListener('deviceorientationabsolute', alMoverAbs);
@@ -128,9 +135,9 @@ async function mantenDespierto() {
 async function abreCamara(s) {
   try {
     const f = await navigator.mediaDevices.getUserMedia({
-      audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+      audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: opciones.ahorro ? 1280 : 1920 }, height: { ideal: opciones.ahorro ? 720 : 1080 } },
     });
-    if (s !== sesion) { f.getTracks().forEach(t => t.stop()); return; }
+    if (s !== sesion || reposo || flujo) { f.getTracks().forEach(t => t.stop()); return; }
     flujo = f;
     $('video').srcObject = f;
     await $('video').play().catch(() => {});
@@ -141,9 +148,53 @@ async function abreCamara(s) {
   estado(); pide();
 }
 
+// ---------- Reposo y sonido ----------
+function apagaCamara() {
+  flujo?.getTracks().forEach(t => t.stop());
+  flujo = null; $('video').srcObject = null;
+}
+
+function ponReposo(tipo) {
+  if (modo !== 'camara' || reposo === tipo) return;
+  reposo = tipo; tAbajo = 0;
+  $('reposo').hidden = !tipo;
+  if (tipo) {
+    abrePanel(false);
+    apagaCamara(); dibujo.limpia();
+    $('reposo-ayuda').textContent = 'En reposo para ahorrar batería. ' + (tipo === 'auto' ? 'Levanta el móvil o toca dos veces para volver.' : 'Toca dos veces para volver.');
+  } else { errorCamara = ''; abreCamara(sesion); }
+  estado(); pide();
+}
+
+function vigilaReposo(t) {
+  if (modo !== 'camara' || !orient.base || aMano) return;
+  const el = elevacionDe(orient.base);
+  if (reposo === 'auto') { if (el > -45) ponReposo(null); return; }
+  if (reposo || !opciones.ahorro || ajustando || !$('panel').hidden || el > -60) { tAbajo = 0; return; }
+  tAbajo ||= t;
+  if (t - tAbajo > 15000) ponReposo('auto');
+}
+
+let audio = null;
+/** El audio solo se puede activar dentro de un toque: se deja listo al abrir la cámara. */
+function preparaSonido() {
+  const Audio = window.AudioContext || window.webkitAudioContext;
+  try { audio ??= new Audio(); audio.resume().catch(() => {}); } catch { /* sin sonido */ }
+}
+function suena() {
+  if (!opciones.sonido || !audio) return;
+  audio.resume().then(() => [0, 0.35, 0.7].forEach(d => {
+    const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + d;
+    o.frequency.value = 880;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.5, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.25);
+    o.connect(g).connect(audio.destination); o.start(t); o.stop(t + 0.3);
+  })).catch(() => {});
+}
+
 // ---------- Entrar y salir ----------
 function entra(m) {
-  modo = m; sesion++;
+  modo = m; sesion++; intentos = 0;
+  reposo = null; $('reposo').hidden = true;
   orient.reinicia();
   ajuste = { rumbo: 0, el: 0, ladeo: 0 };
   aMano = m === 'demo';
@@ -165,6 +216,7 @@ async function empiezaCamara() {
     $('fallo').textContent = 'La cámara y la ubicación necesitan una dirección que empiece por https. La demostración sí funciona aquí.';
     return;
   }
+  preparaSonido();
   // En iPhone este permiso debe pedirse lo primero, dentro del propio toque.
   let sensores = true;
   if (typeof DeviceOrientationEvent !== 'undefined' && DeviceOrientationEvent.requestPermission) {
@@ -183,19 +235,24 @@ async function empiezaCamara() {
   if (s === sesion) vigia = navigator.geolocation.watchPosition(alSituar, alFallarGPS, { enableHighAccuracy: true, maximumAge: 5000, timeout: 30000 });
 }
 
+function leeCoordenadas(texto) {
+  const m = texto.trim().match(/^(-?\d+(?:[.,]\d+)?)\s*[,;\s]\s*(-?\d+(?:[.,]\d+)?)$/);
+  const p = m && [+m[1].replace(',', '.'), +m[2].replace(',', '.')];
+  return p && Math.abs(p[0]) <= 80 && Math.abs(p[1]) <= 180 ? p : null;
+}
+
 function empiezaDemo() {
   $('fallo').textContent = '';
   const i = $('lugar').value;
   let l = LUGARES[i];
   if (i === 'track' && track) l = vistaTrack(0);
   else if (!l) {
-    const m = $('coordenadas').value.trim().match(/^(-?\d+(?:[.,]\d+)?)\s*[,;\s]\s*(-?\d+(?:[.,]\d+)?)$/);
-    const lat = m && +m[1].replace(',', '.'), lon = m && +m[2].replace(',', '.');
-    if (!m || Math.abs(lat) > 80 || Math.abs(lon) > 180) {
+    const c = leeCoordenadas($('coordenadas').value);
+    if (!c) {
       $('fallo').textContent = 'Escribe la latitud y la longitud, por ejemplo: 40.8502, -3.9561';
       return;
     }
-    l = { lat, lon, rumbo: 0, el: 0 };
+    l = { lat: c[0], lon: c[1], rumbo: 0, el: 0 };
   }
   entra('demo');
   mirada = { rumbo: l.rumbo, el: l.el };
@@ -206,9 +263,9 @@ function empiezaDemo() {
 }
 
 function sale() {
-  modo = null; sesion++; peticion++; cargando = false;
-  flujo?.getTracks().forEach(t => t.stop());
-  flujo = null; $('video').srcObject = null;
+  modo = null; sesion++; peticion++; cargando = false; tReintento = 0;
+  reposo = null; $('reposo').hidden = true;
+  apagaCamara();
   if (vigia !== null) navigator.geolocation.clearWatch(vigia);
   vigia = null;
   despierto?.release().catch(() => {}); despierto = null;
@@ -216,11 +273,13 @@ function sale() {
   dibujo.malla = null; dibujo.limpia();
   abrePanel(false);
   $('visor').hidden = true; $('inicio').hidden = false;
+  if (hayNueva) location.reload();
 }
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden || modo !== 'camara') return;
   mantenDespierto();
+  if (reposo) return;
   if (flujo && flujo.getVideoTracks().every(t => t.readyState === 'ended')) abreCamara(sesion);
   else $('video').play().catch(() => {});
   pide();
@@ -244,7 +303,7 @@ function base() {
 }
 
 // ---------- Track ----------
-let track = null, versionTrack = 0;
+let track = null, versionTrack = 0, panelZonas = null;
 let lugarTrack = null;   // última posición sobre el track
 let recorre = false;     // demostración que recorre el track
 
@@ -259,6 +318,7 @@ function ponTrack(nuevo) {
   mandaTrack();
   const hay = !!track;
   $('track-quita').hidden = $('track-invierte').hidden = $('fila-track').hidden = !hay;
+  panelZonas?.cambiaTrack(hay);
   const op = $('lugar').querySelector('[value=track]');
   if (hay && !op) $('lugar').add(new Option('Recorrer tu track', 'track'), 0);
   if (!hay) op?.remove();
@@ -302,7 +362,7 @@ function sigueTrack() {
   if (gps.precision <= 100) {
     const antes = lugarTrack?.fuera;
     lugarTrack = track.situa(gps.lat, gps.lon, gps.precision);
-    if (lugarTrack.fuera && !antes) navigator.vibrate?.([200, 100, 200]);
+    if (lugarTrack.fuera && !antes) { navigator.vibrate?.([200, 100, 200]); suena(); }
   }
   pintaRuta(); pide();
 }
@@ -342,15 +402,20 @@ function pintaRuta() {
   g.fillStyle = '#fff'; g.fill(); g.strokeStyle = '#1b1024'; g.lineWidth = 2; g.stroke();
 }
 
-let tTexto = 0;
+let tTexto = 0, tDibujo = 0, ultimaBase = null;
+const gira = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 function cuadro(t) {
   requestAnimationFrame(cuadro);
   if (!modo) return;
-  if (tReintento && t > tReintento && !cargando) rehazMalla();
-  if (t - tTexto > 250) { tTexto = t; estado(); }
-  if (!pendiente) return;
-  pendiente = false;
+  if (tReintento && t > tReintento && !cargando && navigator.onLine !== false) rehazMalla();
+  if (t - tTexto > 250) { tTexto = t; vigilaReposo(t); estado(); }
+  if (reposo || !(pendiente || movido)) return;
+  if (!pendiente && opciones.ahorro && t - tDibujo < 32) return; // unas 30 imágenes por segundo
   const b = base();
+  // Un temblor de menos de medio píxel no merece redibujar.
+  if (!pendiente && b && ultimaBase && Math.max(gira(b.fwd, ultimaBase.fwd), gira(b.up, ultimaBase.up)) < 0.0004) { movido = false; return; }
+  pendiente = movido = false;
+  tDibujo = t; ultimaBase = b;
   if (!b) { dibujo.limpia(); return; }
   dibujo.pinta(b, focal(), {
     ...opciones, relieve: modo === 'demo', avance: lugarTrack?.tocado ? lugarTrack.avance : null,
@@ -362,7 +427,7 @@ function cuadro(t) {
 function avisoMapa() {
   const m = dibujo.mapa;
   if (!opciones.mapa || !m.total) return '';
-  if (m.cargando) return `Descargando el mapa: ${m.hechas} de ${m.total}`;
+  if (m.cargando) return `Cargando el mapa: ${m.hechas} de ${m.total}`;
   return m.fallos ? `Faltan ${m.fallos} partes del mapa. Al tocar «Mapa» dos veces se vuelve a intentar.` : '';
 }
 
@@ -391,6 +456,7 @@ function estado() {
   pon('fuente', `${ign.length ? ign.join(', ') + ' CC BY 4.0 ign.es · ' : ''}${RESERVA}`);
   const alt = infoMalla ? metros(infoMalla.suelo) : '';
   let aviso = '', grave = false;
+  const sinRed = navigator.onLine === false;
   if (modo === 'demo') {
     pon('gps', alt); pon('brujula', '');
     aviso = errorCarga || textoCarga || avisoMapa() || errorNombres;
@@ -418,8 +484,13 @@ function estado() {
     else if (!orient.fijo && ((conocida && p > 15) || p < 0)) aviso = 'La brújula está poco fina. Suele mejorar al mover el móvil en forma de ocho, lejos de metales.';
     else if (pg > 30) aviso = `La ubicación tiene un margen de ${pg} m: lo cercano puede no coincidir.`;
     else if (errorNombres) aviso = errorNombres;
+    else if (sinRed) aviso = 'Sin conexión: se usa lo que hay guardado en el móvil.';
   }
   pon('aviso', aviso, grave);
+  if (reposo) {
+    pon('reposo-aviso', grave || errorGPS ? aviso : '');
+    pon('reposo-ruta', $('ruta').hidden ? '' : $('ruta-texto').textContent);
+  }
 }
 
 // ---------- Ajuste con los dedos ----------
@@ -510,6 +581,11 @@ function preparaPanel() {
   }
   $('o-track').checked = opciones.track;
   $('o-track').onchange = e => { opciones.track = e.target.checked; guarda(); pintaRuta(); pide(); };
+  for (const k of ['ahorro', 'sonido']) {
+    $('o-' + k).checked = opciones[k];
+    $('o-' + k).onchange = e => { opciones[k] = e.target.checked; guarda(); if (k === 'sonido' && opciones.sonido) { preparaSonido(); suena(); } };
+  }
+  $('descansa').onclick = () => ponReposo('manual');
   $('o-mapa').onchange = e => ponMapa(e.target.checked);
   $('mapa').setAttribute('aria-pressed', opciones.mapa);
   $('o-mapa').checked = opciones.mapa;
@@ -529,6 +605,20 @@ function preparaPanel() {
   $('o-altura').oninput = e => { opciones.altura = +e.target.value; altura(); };
   $('o-altura').onchange = rehazMalla;
 }
+
+// ---------- Uso sin cobertura ----------
+let hayNueva = false;
+if ('serviceWorker' in navigator && window.isSecureContext) {
+  const habia = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
+  // Con una versión nueva ya guardada se recarga, pero nunca con el visor en uso.
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!habia) return;
+    hayNueva = true;
+    if (!modo && !$('zonas').open) location.reload();
+  });
+}
+$('instala').hidden = navigator.standalone === true || !/iPhone|iPad|Macintosh.*Mobile/.test(navigator.userAgent);
 
 // ---------- Arranque ----------
 LUGARES.forEach((l, i) => $('lugar').add(new Option(l.n, i)));
@@ -550,6 +640,10 @@ $('ruta-avance').onchange = e => {
   mirada = { rumbo: v.rumbo, el: v.el };
   pideMalla(v.lat, v.lon);
 };
+let tToque = 0;
+$('reposo').addEventListener('pointerup', e => {
+  if (e.timeStamp - tToque < 500) { tToque = 0; ponReposo(null); } else tToque = e.timeStamp;
+});
 $('demo').onclick = empiezaDemo;
 $('abrir').onclick = () => {
   $('abrir').disabled = true;
@@ -567,6 +661,7 @@ $('deshacer').onclick = () => {
   ponAjuste(true); pide();
 };
 $('video').addEventListener('resize', pide);
+addEventListener('online', () => { intentos = 0; if (tReintento) tReintento = 1; });
 addEventListener('resize', () => { if (dibujo) { dibujo.mide(); pintaRuta(); pide(); } });
 
 try {
@@ -575,6 +670,7 @@ try {
   dibujo.alRestaurar = () => { if (opciones.mapa && dibujo.malla) dibujo.mapa.centra(dibujo.malla.lat, dibujo.malla.lon); pide(); };
   dibujo.mide();
   preparaPanel();
+  panelZonas = preparaZonas({ track: () => track, lugares: LUGARES, leeCoordenadas, alcance: () => opciones.alcance });
   try {
     const g = JSON.parse(localStorage.getItem('visor-track') || 'null');
     if (g) ponTrack(new Track(g));

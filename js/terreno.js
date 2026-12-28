@@ -1,5 +1,6 @@
 // Descarga de la elevación y construcción de la malla que rodea al observador.
 import { RAD, caida, distanciaRumbo, proyector, teselaX, teselaY, normaliza360 } from './geo.js';
+import { casillas, deRed, guardado, trae } from './almacen.js';
 import { leeTerrarium } from './png.js';
 import { leeGeoTIFF } from './tiff.js';
 
@@ -15,29 +16,69 @@ const NIVELES = [
 // se usa, para poder caminar un rato sin volver a pedirla.
 const IGN = 'https://servicios.idee.es/wcs-inspire/mdt?SERVICE=WCS&VERSION=2.0.1&REQUEST=GetCoverage&COVERAGEID=Elevacion4258_25&FORMAT=image/tiff';
 const R_OFICIAL = 8000, MARGEN_OFICIAL = 1000;
+export const R_IGN = R_OFICIAL + MARGEN_OFICIAL;
+export const LADO_IGN = 0.1; // grados: en las zonas guardadas va por casillas fijas
+const cuadroIGN = (s, n, o, e) => `${IGN}&SUBSET=Lat(${s.toFixed(5)},${n.toFixed(5)})&SUBSET=Long(${o.toFixed(5)},${e.toFixed(5)})`;
+export const urlIGN = (f, c) => cuadroIGN(f * LADO_IGN, (f + 1) * LADO_IGN, c * LADO_IGN, (c + 1) * LADO_IGN);
 
 export const N_AZ = 1440; // un rayo cada 0,25°
 export const FLOTANTES = 7; // x, y, z, altitud, sombreado y posición en el mapa (mercator relativa)
 export const N_SECTORES = 24;
 
+export const urlElevacion = (z, x, y) => `${ORIGEN}/${z}/${x}/${y}.png`;
+
+/** Teselas de elevación que hacen falta desde un punto, por niveles. */
+export function planes(lat, lon, alcance) {
+  const sal = [];
+  let previo = 0;
+  for (const { z, r } of NIVELES) {
+    if (previo >= alcance) break;
+    const radio = Math.min(r, alcance) * 1.02 + 200;
+    const dLat = radio / 111000, dLon = radio / (111000 * Math.cos((Math.abs(lat) + dLat) * RAD));
+    const x0 = Math.floor(teselaX(lon - dLon, z)), x1 = Math.floor(teselaX(lon + dLon, z));
+    const y0 = Math.floor(teselaY(lat + dLat, z)), y1 = Math.floor(teselaY(lat - dLat, z));
+    sal.push({ z, r, x0, y0, nx: x1 - x0 + 1, ny: y1 - y0 + 1 });
+    previo = r;
+  }
+  return sal;
+}
+
 async function bajaTesela(z, x, y) {
   for (let intento = 0; ; intento++) {
     try {
-      const r = await fetch(`${ORIGEN}/${z}/${x}/${y}.png`);
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      return await leeTerrarium(await r.arrayBuffer());
+      return await leeTerrarium(await (await trae(urlElevacion(z, x, y))).arrayBuffer());
     } catch (e) {
-      if (intento === 2) throw e;
+      if (intento === 2 || navigator.onLine === false) throw e;
       await new Promise(s => setTimeout(s, 600 * (intento + 1)));
     }
   }
 }
 
 async function bajaOficial(s, n, o, e) {
-  const r = await fetch(`${IGN}&SUBSET=Lat(${s.toFixed(5)},${n.toFixed(5)})&SUBSET=Long(${o.toFixed(5)},${e.toFixed(5)})`,
-    { signal: AbortSignal.timeout?.(25000) });
-  if (!r.ok) throw new Error('HTTP ' + r.status);
-  return leeGeoTIFF(await r.arrayBuffer());
+  return leeGeoTIFF(await (await deRed(cuadroIGN(s, n, o, e), 25000)).arrayBuffer());
+}
+
+/** Une las casillas guardadas en un solo mosaico. Las que falten quedan sin dato. */
+export function uneCasillas(piezas) {
+  const f1 = Math.max(...piezas.map(p => p.f)), c0 = Math.min(...piezas.map(p => p.c));
+  const nf = f1 - Math.min(...piezas.map(p => p.f)) + 1, nc = Math.max(...piezas.map(p => p.c)) - c0 + 1;
+  const { w, h } = piezas[0].t, W = w * nc, m = new Float32Array(W * h * nf).fill(NaN);
+  for (const { f, c, t } of piezas) {
+    if (t.w !== w || t.h !== h) throw new Error('Casillas de distinto tamaño');
+    for (let y = 0; y < h; y++) m.set(t.m.subarray(y * w, (y + 1) * w), ((f1 - f) * h + y) * W + (c - c0) * w);
+  }
+  return { w: W, h: h * nf, m, dx: LADO_IGN / w, dy: LADO_IGN / h, oeste: c0 * LADO_IGN, norte: (f1 + 1) * LADO_IGN };
+}
+
+/** Elevación oficial ya guardada en el móvil, si la hay para este punto. */
+async function oficialGuardada(lat, lon) {
+  const cas = casillas(lat, lon, R_IGN, LADO_IGN), piezas = [];
+  await Promise.all(cas.map(async ([f, c]) => {
+    const r = await guardado(urlIGN(f, c));
+    if (r) try { piezas.push({ f, c, t: leeGeoTIFF(await r.arrayBuffer()) }); } catch { /* como si faltara */ }
+  }));
+  const centro = piezas.some(p => p.f === Math.floor(lat / LADO_IGN) && p.c === Math.floor(lon / LADO_IGN));
+  return centro ? { completa: piezas.length === cas.length, une: () => uneCasillas(piezas) } : null;
 }
 
 export class Elevacion {
@@ -50,19 +91,9 @@ export class Elevacion {
   }
 
   async carga(lat, lon, alcance, avisa = () => {}) {
-    const planes = [], usadas = new Set();
-    let previo = 0;
-    for (const { z, r } of NIVELES) {
-      if (previo >= alcance) break;
-      const radio = Math.min(r, alcance) * 1.02 + 200;
-      const dLat = radio / 111000, dLon = radio / (111000 * Math.cos((Math.abs(lat) + dLat) * RAD));
-      const x0 = Math.floor(teselaX(lon - dLon, z)), x1 = Math.floor(teselaX(lon + dLon, z));
-      const y0 = Math.floor(teselaY(lat + dLat, z)), y1 = Math.floor(teselaY(lat - dLat, z));
-      planes.push({ z, r, x0, y0, nx: x1 - x0 + 1, ny: y1 - y0 + 1 });
-      previo = r;
-    }
+    const plan = planes(lat, lon, alcance), usadas = new Set();
     const cola = [];
-    for (const p of planes) {
+    for (const p of plan) {
       for (let j = 0; j < p.ny; j++) for (let i = 0; i < p.nx; i++) {
         const clave = `${p.z}/${p.x0 + i}/${p.y0 + j}`;
         usadas.add(clave);
@@ -82,7 +113,7 @@ export class Elevacion {
     for (const k of this.cache.keys()) if (!usadas.has(k)) this.cache.delete(k);
 
     // Un mosaico continuo por nivel: se consulta mucho más deprisa que tesela a tesela.
-    this.niveles = planes.map(p => {
+    this.niveles = plan.map(p => {
       const w = p.nx * T, h = p.ny * T, m = new Float32Array(w * h).fill(NaN);
       for (let j = 0; j < p.ny; j++) for (let i = 0; i < p.nx; i++) {
         const t = this.cache.get(`${p.z}/${p.x0 + i}/${p.y0 + j}`);
@@ -101,8 +132,14 @@ export class Elevacion {
 
   /** Descarga la elevación oficial alrededor. Falla fuera de España o si el IGN no responde. */
   async cargaOficial(lat, lon) {
-    const dLat = (R_OFICIAL + MARGEN_OFICIAL) / 111000, dLon = dLat / Math.cos(lat * RAD);
-    const n = await this.bajaIGN(lat - dLat, lat + dLat, lon - dLon, lon + dLon);
+    const dLat = R_IGN / 111000, dLon = dLat / Math.cos(lat * RAD);
+    const g = await oficialGuardada(lat, lon);
+    let n;
+    if (g?.completa) n = g.une();
+    else try { n = await this.bajaIGN(lat - dLat, lat + dLat, lon - dLon, lon + dLon); } catch (e) {
+      if (!g) throw e;
+      n = g.une();
+    }
     const o = { ...n, lat, lon, r: R_OFICIAL };
     if (Number.isNaN(this.enNivel(o, lat, lon))) throw new Error('Sin elevación oficial en este punto');
     this.oficial = o;

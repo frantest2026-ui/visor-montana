@@ -8,7 +8,9 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Visor de montaña</title>
 <meta name="description" content="Dibuja el relieve de España sobre la cámara del móvil: crestas, curvas de nivel y altitudes.">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%230f1a20'/><path d='M4 25 13 9l5 8 3-4 7 12' fill='none' stroke='%23ff5a7a' stroke-width='3' stroke-linejoin='round'/></svg>">
+<link rel="icon" href="iconos/192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="iconos/180.png">
 <link rel="stylesheet" href="css/estilo.css">
 </head>
 <body>
@@ -31,6 +33,20 @@
       <button id="track-quita" hidden>Quitar</button>
     </div>
     <p id="track-fallo" class="fallo" role="alert"></p>
+    <details id="zonas">
+      <summary>Usarlo sin cobertura</summary>
+      <p class="nota" id="instala">En el iPhone conviene añadir antes la web a la pantalla de inicio (Compartir → Añadir a pantalla de inicio) y descargar las zonas y el track desde ese icono: guarda sus datos aparte de Safari, que puede borrarlos si pasan días sin usarse.</p>
+      <div id="zona-form">
+        <label class="linea"><span>Zona</span><select id="zona-lugar"></select></label>
+        <input id="zona-coordenadas" autocomplete="off" placeholder="40.8502, -3.9561" aria-label="Latitud y longitud de la zona" hidden>
+        <label class="linea"><span>Radio</span><select id="zona-radio"><option value="5000">5 km</option><option value="10000" selected>10 km</option><option value="15000">15 km</option></select></label>
+        <label class="linea"><span>Incluir el mapa del IGN</span><input type="checkbox" id="zona-mapa" checked></label>
+        <p class="nota" id="zona-peso"></p>
+        <button id="zona-baja">Descargar</button>
+      </div>
+      <p id="zona-estado" class="nota" role="status"></p>
+      <ul id="zona-lista"></ul>
+    </details>
     <h2>Ver una demostración, sin cámara</h2>
     <div class="fila">
       <select id="lugar" aria-label="Lugar de la demostración"></select>
@@ -74,6 +90,12 @@
   </footer>
 </div>
 
+<section id="reposo" hidden>
+  <p id="reposo-aviso" role="status"></p>
+  <p id="reposo-ruta"></p>
+  <p class="nota" id="reposo-ayuda"></p>
+</section>
+
 <section id="panel" hidden aria-label="Capas y opciones">
   <div class="cabecera"><h2>Capas y opciones</h2><button id="cerrar">Cerrar</button></div>
   <label class="linea" id="fila-track" hidden><span>Track</span><input type="checkbox" id="o-track"></label>
@@ -86,6 +108,10 @@
   <label class="linea"><span>Crestas y horizonte</span><input type="checkbox" id="o-crestas"></label>
   <label class="linea"><span>Curvas de nivel</span><input type="checkbox" id="o-curvas"></label>
   <label class="linea"><span>Altitudes</span><input type="checkbox" id="o-altitudes"></label>
+  <label class="linea"><span>Ahorro de batería</span><input type="checkbox" id="o-ahorro"></label>
+  <label class="linea"><span>Sonido al desviarse del track</span><input type="checkbox" id="o-sonido"></label>
+  <button id="descansa">Poner en reposo</button>
+  <p class="nota">Con el ahorro activado, el visor entra en reposo al llevar el móvil mirando al suelo. En reposo se apagan la cámara y el dibujo, pero sigue el track.</p>
   <label class="linea"><span>Separación entre curvas</span>
     <select id="o-paso"><option value="20">20 m</option><option value="50">50 m</option><option value="100">100 m</option></select></label>
   <label class="linea"><span>Alcance</span>

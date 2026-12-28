@@ -62,3 +62,20 @@ nav { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; pointer
 .barra span { display: flex; justify-content: space-between; }
 .barra input { width: 100%; height: 32px; accent-color: var(--acento); }
 output { color: var(--suave); font-variant-numeric: tabular-nums; }
+
+#zonas summary { font-size: 17px; font-weight: 700; min-height: 44px; display: flex; align-items: center; cursor: pointer; }
+#zonas summary::after { content: '▾'; margin-left: 8px; color: var(--suave); }
+#zonas[open] summary::after { content: '▴'; }
+#zonas > * + * { margin-top: 10px; }
+#zona-form { display: grid; gap: 8px; }
+#zona-form select { max-width: 65%; }
+#zona-lista { list-style: none; padding: 0; display: grid; gap: 8px; }
+#zona-lista li { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+#zona-lista span { flex: 1; min-width: 0; }
+#zona-lista button { padding: 8px 12px; font-size: 14px; }
+
+#reposo { position: fixed; inset: 0; z-index: 4; background: #000; color: #9aa5ab; display: grid; align-content: center; justify-items: center;
+  gap: 18px; padding: 32px; text-align: center; touch-action: manipulation; }
+#reposo-ruta { font-size: 20px; font-variant-numeric: tabular-nums; }
+#reposo-aviso { font-size: 22px; font-weight: 700; color: #ff9d8a; }
+#reposo p:empty { display: none; }

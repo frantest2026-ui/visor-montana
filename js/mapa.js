@@ -1,14 +1,18 @@
 // Mapa topográfico del IGN como textura: tres cuadros centrados en el observador,
 // con más detalle el más cercano.
+import { trae } from './almacen.js';
 import { teselaX, teselaY } from './geo.js';
 
 export const LADO = 6; // teselas por lado
 export const ZOOMS = [15, 13, 11];
-const url = (z, x, y) => 'https://www.ign.es/wmts/mapa-raster?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=MTN&STYLE=default'
+export const url = (z, x, y) => 'https://www.ign.es/wmts/mapa-raster?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=MTN&STYLE=default'
   + `&TILEMATRIXSET=GoogleMapsCompatible&TILEMATRIX=${z}&TILEROW=${y}&TILECOL=${x}&FORMAT=image/jpeg`;
 
 /** Primera tesela del cuadro, para que el observador quede lo más centrado posible. */
 export const origen = v => Math.round(v) - LADO / 2;
+
+/** Cuadros de teselas que se usan desde un punto. */
+export const ventanas = (lat, lon) => ZOOMS.map(z => ({ z, x0: origen(teselaX(lon, z)), y0: origen(teselaY(lat, z)), lado: LADO }));
 
 export class Mapa {
   constructor(gl, avisa) {
@@ -62,8 +66,7 @@ export class Mapa {
         const vale = () => turno === this.turno && t.version === t.n.version;
         try {
           if (vale()) {
-            const r = await fetch(url(t.n.z, t.x, t.y), { signal: AbortSignal.timeout?.(20000) });
-            if (!r.ok) throw new Error('HTTP ' + r.status);
+            const r = await trae(url(t.n.z, t.x, t.y));
             const img = await createImageBitmap(await r.blob());
             if (vale()) {
               gl.activeTexture(gl.TEXTURE0 + t.n.i);

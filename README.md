@@ -2,12 +2,13 @@
 
 Web para el móvil que dibuja el relieve de España sobre la imagen de la cámara: crestas, horizonte, curvas de nivel, mapa del IGN y nombres de cumbres, collados, lagos y ríos. También sigue tracks GPX. Es una ayuda, no un instrumento de navegación.
 
-La guía del proyecto y sus fases están en [CLAUDE.md](CLAUDE.md). Están escritas las fases 1, 2 y 3; falta comprobarlas en un mirador real.
+La guía del proyecto y sus fases están en [CLAUDE.md](CLAUDE.md). Están escritas las fases 1 a 4; falta comprobarlas en un mirador real.
 
 ## Probarla
 - Necesita HTTPS (GitHub Pages) para la cámara, la ubicación y los sensores.
 - «Ver una demostración» funciona sin cámara, también en un ordenador.
 - En local: `python3 -m http.server` y abrir `http://localhost:8000`.
+- **Antes de publicar cualquier cambio:** `node herramientas/version.js`. Actualiza en `sw.js` las huellas de los archivos; sin eso, los móviles que ya tienen la web guardada no reciben la versión nueva. `npm test` avisa si falta.
 - Pruebas del cálculo: `npm test` (Node 22, sin dependencias).
 
 ## Cómo funciona
@@ -17,6 +18,8 @@ La guía del proyecto y sus fases están en [CLAUDE.md](CLAUDE.md). Están escri
 - `js/orientacion.js`: el giroscopio da el movimiento y la brújula solo marca el norte. Tras un ajuste manual la brújula deja de corregir, hasta pulsar «Usar brújula».
 - `js/nombres.js`: elige los nombres visibles y su importancia, según lo aislada que esté cada cumbre.
 - `js/track.js`: lee el GPX y calcula avance, desnivel y desvío. El track se guarda solo en el navegador.
+- `js/zonas.js`: qué necesita cada zona y su descarga. Cada zona es una caché `zona-…` del navegador. `js/almacen.js` busca primero en lo guardado y después en la red.
+- `sw.js`: guarda la propia web para abrirla sin red.
 - `js/mapa.js`: mapa del IGN como textura, en tres niveles de detalle: hasta unos 2,5, 10 y 40 km.
 - `datos/nombres`: nomenclátor en celdas de medio grado. Se rehace con `python3 herramientas/nombres.py CARPETA_TEMPORAL`.
 - `js/png.js`: lee las teselas sin pasar por canvas, porque algunos navegadores alteran esos píxeles.
@@ -33,6 +36,10 @@ La guía del proyecto y sus fases están en [CLAUDE.md](CLAUDE.md). Están escri
 | ICGC, aludes (WMS) | Responde y permite lecturas desde el navegador; capa `NZ.SnowAvalanche`. Dibujo sin probar. |
 
 ## Límites conocidos
+- Safari puede borrar lo guardado si pasan días sin usar la web. Añadida a la pantalla de inicio no ocurre, pero guarda sus datos aparte de Safari: zonas y track deben cargarse desde ese icono.
+- La zona se guarda para el alcance elegido en «Capas» al descargarla (50 km de fábrica). Con un alcance mayor faltará el relieve lejano.
+- La descarga se detiene si la web pasa a segundo plano; «Completar» sigue donde se quedó.
+- En reposo la pantalla queda en negro, pero no se apaga: si se bloquea el móvil, se deja de seguir el track.
 - El seguimiento del track solo funciona con la web abierta y la pantalla encendida.
 - El aviso de desvío salta a partir de 40 m, o del doble del margen del GPS si es mayor, y tras dos lecturas seguidas.
 - El desnivel no cuenta altibajos de menos de 5 m, así que puede diferir del que dan otras aplicaciones. Si el GPX no trae altitudes se usa el relieve, siempre que el track entero quede dentro del alcance.
@@ -46,4 +53,3 @@ La guía del proyecto y sus fases están en [CLAUDE.md](CLAUDE.md). Están escri
 - La brújula da el norte magnético; la declinación se compensa con el ajuste manual.
 - El campo de visión de 65° es una estimación: conviene calibrarlo una vez en cada móvil.
 - Tras un ajuste manual, el giroscopio puede desviarse con los minutos.
-- Necesita conexión para descargar el relieve.
