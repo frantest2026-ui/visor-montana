@@ -26,6 +26,7 @@
     <p>Dibuja sobre el paisaje el relieve, el mapa y los nombres de las cumbres, collados y ríos que tienes delante.</p>
     <button id="abrir" class="principal">Abrir la cámara</button>
     <p class="nota">Pedirá permiso para el movimiento, la cámara y la ubicación. La imagen no sale del móvil. Para descargar el relieve se consulta al IGN y a un servidor de Amazon, que reciben la zona aproximada. El tiempo se consulta a Open-Meteo y RainViewer, también con la zona aproximada.</p>
+    <label class="linea marco"><span><b>Modo guantes</b><small>Botones más grandes. Se puede cambiar en «Capas».</small></span><input type="checkbox" id="i-guantes"></label>
     <h2>Tu track</h2>
     <p id="track-resumen" class="nota">Un archivo GPX, para verlo sobre el terreno y seguirlo. Se queda en tu móvil: no se envía a ningún sitio.</p>
     <div class="fila">
@@ -160,6 +161,7 @@
   <h3>Vista</h3>
   <div id="o-tema" class="grupo" role="group" aria-label="Esquema de colores"><button value="dia">Día</button><button value="niebla">Niebla</button><button value="noche">Noche</button></div>
   <p class="nota">En niebla se rellena el relieve que no se ve. Es una ayuda: no muestra cornisas, grietas ni cortados pequeños.</p>
+  <label class="linea marco"><span><b>Modo guantes</b><small>Botones más grandes. «Salir» pide un segundo toque.</small></span><input type="checkbox" id="o-guantes"></label>
   <h3>Dibujo</h3>
   <div class="dos">
     <label class="linea"><span>Mapa del IGN</span><input type="checkbox" id="o-mapa"></label>

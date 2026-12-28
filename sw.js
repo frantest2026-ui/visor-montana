@@ -2,14 +2,14 @@
 // La lista la escribe herramientas/version.js: cada archivo va con su huella, y así
 // nunca se mezclan archivos de dos versiones distintas.
 const ARCHIVOS = {
-  'index.html': 'sha256-r0z+yILMUwCvxVk1+Ne6AIpNkIeTbiEYoQPN9JJCBhE=',
+  'index.html': 'sha256-0Y9XhM0O0SWEWXMo3YCOtx5+0VRekTEmgmYnchuYuU4=',
   'manifest.webmanifest': 'sha256-Lj64J9pao1UI9j9diZIlx5CnTMigU5fYYpQuswhgqbA=',
-  'css/estilo.css': 'sha256-Cv7SElDHjEWKWoui14u33jBFaxxtoPSTp85CiULpHMs=',
+  'css/estilo.css': 'sha256-SzvijSua0zGBJ4hNjx3DwMqWrya31azcACEGGOKfrNs=',
   'datos/nombres/indice.json': 'sha256-MOgcGGPTIusBCMGwmDJfDtkaayKp9wKZyCzvc0OpEJg=',
   'js/almacen.js': 'sha256-HFnWQf7E2Ip8538JHwy+GlT6mNN1LU636AUYHvRWF/4=',
   'js/altimetro.js': 'sha256-ZCofIKjnQvo9GbYeXbdtxlnrqGmDSuaHuEnTRVrzAMA=',
   'js/aludes.js': 'sha256-JoC4345qE0inyVHO10cwazkNuXlpF4uDmtEAxZbpTBE=',
-  'js/app.js': 'sha256-15ErBWN+K5LgZvKg6147Z6N556NP4ovwElsjrzD+79c=',
+  'js/app.js': 'sha256-lYVWeYkHX8imC73st/ub5z7YGyH14jn35vJkvyPsQRo=',
   'js/boletin.js': 'sha256-+VMTqQAkeQzYhlZkFWXBtIrxIZvdN4+VqJ+3FSQu5DU=',
   'js/boletines.js': 'sha256-mz+GqgjbceW61Hl/kDsyOoxTbOkJUZjv+KiT9ksdaMU=',
   'js/cinta.js': 'sha256-+Ye95n8HGrP6K7tn9Zh7uzh5dHNwCJMlB9lheZi60s0=',

@@ -23,6 +23,7 @@ La guía del proyecto y sus fases están en [CLAUDE.md](CLAUDE.md). Están escri
 - `js/perfil.js`: gráfica del desnivel.
 - `js/altimetro.js`: regla de altitud y desnivel andado. La siguiente cota (altos y bajos separados al menos 30 m) la calcula `js/track.js`.
 - `js/meteo.js`: cálculos del tiempo (UV, previsión, lectura del radar, movimiento de la lluvia y cuándo repetir avisos). `js/tiempo.js` descarga y `js/panelmeteo.js` redacta y muestra. Los avisos llevan `{icono, titulo, cifra, sub, consejo, texto, marca}`; `texto` es la versión para el reposo.
+- En horizontal, `css/estilo.css` reparte altitud a la izquierda, botones a la derecha y datos abajo; `tumbado` en `js/app.js` usa la misma condición. El modo guantes es el atributo `data-guantes` y agranda todas las superficies de toque.
 - `js/aludes.js`: tramos de pendiente, cobertura de la cartografía oficial y boletines. La pendiente se calcula en `js/terreno.js` sobre 50 m.
 - `js/boletin.js`, `js/boletines.js`: grado de peligro por región y altitud, y su descarga. `js/regiones.js` se genera con `herramientas/regiones.py` a partir de [eaws-regions](https://gitlab.com/eaws/eaws-regions) (CC0).
 - `js/zonas.js`: qué necesita cada zona y su descarga. Cada zona es una caché `zona-…` del navegador. `js/almacen.js` busca primero en lo guardado y después en la red.

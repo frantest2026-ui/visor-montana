@@ -24,7 +24,7 @@ const LUGARES = [
 ];
 
 // ---------- Opciones ----------
-const opciones = { crestas: true, curvas: true, altitudes: true, cumbres: true, collados: true, aguas: true, track: true, corona: true, regla: true, tormentas: true, avisoUV: 8, grafica: true, tema: 'dia', pendiente: false, aludes: false, mapa: false, mapaOpacidad: 60, paso: 50, alcance: 50000, ahorro: true, sonido: true, opacidad: 90, campo: 65, altura: 2 };
+const opciones = { crestas: true, curvas: true, altitudes: true, cumbres: true, collados: true, aguas: true, track: true, corona: true, regla: true, tormentas: true, avisoUV: 8, grafica: true, guantes: false, tema: 'dia', pendiente: false, aludes: false, mapa: false, mapaOpacidad: 60, paso: 50, alcance: 50000, ahorro: true, sonido: true, opacidad: 90, campo: 65, altura: 2 };
 try {
   const g = JSON.parse(localStorage.getItem('visor-opciones') || '{}');
   for (const k in opciones) if (typeof g[k] === typeof opciones[k]) opciones[k] = g[k];
@@ -44,6 +44,7 @@ let ajustando = false, pendiente = true, movido = false;
 let reposo = null, tAbajo = 0;    // null, 'auto' (mirando al suelo) o 'manual'
 let intentos = 0;                 // reintentos seguidos de descarga, para espaciarlos
 let meteo = null;
+const tumbado = matchMedia('(max-height: 480px) and (orientation: landscape)'); // la misma condición que en la hoja de estilo
 let simula = null;                // en la simulación, {propio}: el track del usuario, para devolvérselo al salir
 let andado = new Desnivel();       // subido y bajado desde que se abrió la cámara
 let gps = null, observador = null, infoMalla = null;
@@ -483,9 +484,12 @@ function pintaRuta() {
 /** Centra la regla en el hueco libre del lateral. */
 function colocaAltitud() {
   const e = $('altitud'), c = $('altimetro');
-  const arriba = $('estado').getBoundingClientRect().bottom + 6, abajo = $('visor').lastElementChild.getBoundingClientRect().top - 6;
-  const alto = Math.min(220, abajo - arriba), y = $('leyenda');
+  let arriba = $('estado').getBoundingClientRect().bottom + 6, abajo = $('visor').lastElementChild.getBoundingClientRect().top - 6;
+  const y = $('leyenda');
   if (!y.hidden) y.style.top = Math.round(Math.max(arriba, (arriba + abajo - y.offsetHeight) / 2)) + 'px';
+  // En horizontal la regla tiene su propia columna, encima de los botones de la izquierda.
+  if (tumbado.matches) { arriba = $('visor').firstElementChild.getBoundingClientRect().top; abajo = $('tema').getBoundingClientRect().top - 6; }
+  const alto = Math.min(220, abajo - arriba);
   e.hidden = !opciones.regla || !infoMalla || alto < 80;
   if (e.hidden) return;
   c.style.height = alto + 'px';
@@ -613,6 +617,10 @@ function pintaAludes() {
 
 function margenAltitud() {
   const q = $('leyenda').hidden ? null : $('leyenda').getBoundingClientRect();
+  if (tumbado.matches) { // columnas laterales de arriba abajo
+    const m = innerHeight / 2, n = $('capas').getBoundingClientRect();
+    return { izquierda: $('tema').getBoundingClientRect().right + 4, medio: m, semialto: m, derecha: innerWidth - (q || n).left + 4, medioD: m, semialtoD: m };
+  }
   const der = q ? { derecha: innerWidth - q.left + 4, medioD: (q.top + q.bottom) / 2, semialtoD: q.height / 2 + 14 } : { derecha: 4, medioD: 0, semialtoD: 0 };
   if ($('altitud').hidden) return { izquierda: 4, medio: 0, semialto: 0, ...der };
   const r = $('altitud').getBoundingClientRect();
@@ -702,7 +710,7 @@ function estado() {
   } else {
     $('gps-l').textContent = 'GPS';
     const pg = gps ? Math.round(gps.precision) : 0;
-    pon('gps', gps ? `±${pg} m${alt && !opciones.regla ? ' · ' + alt : ''}` : 'buscando', !gps || pg > 30);
+    pon('gps', gps ? `±${pg}\u00a0m${alt && !opciones.regla ? ' · ' + alt : ''}` : 'buscando', !gps || pg > 30);
     const p = orient.precision, conocida = p != null && p >= 0;
     let bien = true, tb;
     if (aMano) { tb = 'sin sensores'; bien = false; }
@@ -777,6 +785,8 @@ function ponAjuste(si) {
   $('ajustar').setAttribute('aria-pressed', si);
   $('ajustar').lastElementChild.textContent = si ? 'Listo' : 'Ajustar';
   $('mira').hidden = !si;
+  document.body.classList.toggle('ajustando', si);
+  if (modo) pintaRuta(); // en horizontal, los datos se apartan y vuelven
   $('tiempo').hidden = si; if (si) meteo.abre(false);
   $('deshacer').hidden = !si || !(orient.fijo || ajuste.el || ajuste.ladeo);
   ayuda(si
@@ -850,6 +860,23 @@ function abrePanel(si) {
   $('panel').hidden = !si;
   $('capas').setAttribute('aria-expanded', si);
 }
+/** Botones más grandes para manejarlo con guantes. */
+function ponGuantes(si) {
+  opciones.guantes = si;
+  document.documentElement.toggleAttribute('data-guantes', si);
+  $('o-guantes').checked = $('i-guantes').checked = si;
+  guarda();
+  if (modo) { pintaRuta(); pintaAludes(); pide(); }
+}
+/** Con guantes es fácil rozar un botón: salir pide confirmarlo con un segundo toque. */
+let tSalir = 0;
+function pideSalir() {
+  const texto = $('salir').lastElementChild;
+  clearTimeout(tSalir);
+  if (!opciones.guantes || texto.textContent !== 'Salir') { texto.textContent = 'Salir'; sale(); return; }
+  texto.textContent = '¿Seguro?';
+  tSalir = setTimeout(() => { texto.textContent = 'Salir'; }, 4000);
+}
 function ponOpacidad() {
   $('v-opacidad').textContent = opciones.opacidad + ' %';
   $('gl').style.opacity = $('rotulos').style.opacity = opciones.opacidad / 100;
@@ -857,6 +884,8 @@ function ponOpacidad() {
 
 function preparaPanel() {
   ponTema(opciones.tema);
+  ponGuantes(opciones.guantes);
+  for (const i of ['o-guantes', 'i-guantes']) $(i).onchange = e => ponGuantes(e.target.checked);
   const temas = Object.keys(TEMAS);
   $('tema').onclick = () => ponTema(temas[(temas.indexOf(opciones.tema) + 1) % temas.length]);
   for (const b of $('o-tema').children) b.onclick = () => ponTema(b.value);
@@ -950,7 +979,7 @@ $('abrir').onclick = () => {
   $('abrir').disabled = true;
   empiezaCamara().finally(() => { $('abrir').disabled = false; });
 };
-$('salir').onclick = sale;
+$('salir').onclick = pideSalir;
 $('mapa').onclick = () => ponMapa(!opciones.mapa);
 $('capas').onclick = () => abrePanel($('panel').hidden);
 $('tiempo').onclick = () => { const si = $('panel-tiempo').hidden; abrePanel(false); meteo.abre(si); };
@@ -974,7 +1003,7 @@ try {
   dibujo.alRestaurar = () => { cambiaBoletin(true); cambiaAludes(); centraImagen(dibujo.malla); pide(); };
   dibujo.mide();
   preparaPanel();
-  meteo = preparaTiempo({ opciones, guarda, suena, cambia: () => { estado(); meteo.pintaPanel(); pide(); } });
+  meteo = preparaTiempo({ opciones, guarda, suena, cambia: () => { estado(); if (modo) pintaRuta(); meteo.pintaPanel(); pide(); } });
   panelZonas = preparaZonas({ track: () => track, lugares: LUGARES, leeCoordenadas, alcance: () => opciones.alcance });
   try {
     const g = JSON.parse(localStorage.getItem('visor-track') || 'null');
