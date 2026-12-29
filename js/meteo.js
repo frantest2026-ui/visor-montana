@@ -99,6 +99,21 @@ export function enHora(p, campo, t) {
   return v[i] == null || v[i + 1] == null ? v[i] ?? null : v[i] + (v[i + 1] - v[i]) * k;
 }
 
+/** Valor de la hora en curso, sin mezclar con la siguiente: para direcciones. */
+export function horaria(p, campo, t) {
+  const i = p.time.findIndex(x => x <= t && t < x + 3600);
+  return i < 0 ? null : p[campo]?.[i] ?? null;
+}
+
+/** Componentes del viento para quien mira a «rumbo»: cara > 0 si viene de frente, derecha > 0 si viene de la derecha. */
+export function componentes(v, desde, rumbo) {
+  const a = (desde - rumbo) * RAD;
+  return { cara: v * Math.cos(a), derecha: v * Math.sin(a) };
+}
+
+/** Temperatura llevada de la altitud del modelo a la del sitio: 6,5 °C menos cada 1.000 m. */
+export const aAltitud = (t, modelo, sitio) => modelo == null || sitio == null ? t : t + (modelo - sitio) * 0.0065;
+
 /** Categorías de la OMS, con el índice redondeado. */
 export function nivelUV(u) {
   const n = Math.round(u);

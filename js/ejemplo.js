@@ -8,9 +8,11 @@ export const INICIO = 6900; // m del track donde empieza la vista
 export function tiempoSimulado(s) {
   const h0 = Math.floor(s / 3600) * 3600 - 3600, serie = f => Array.from({ length: 25 }, (_, i) => f(i - 1));
   return {
+    fuego: [0, 1].map(i => ({ dia: Math.floor(s / 86400) + i, fwi: 24 - 15 * i })),
     prevision: { bajada: s * 1000, time: serie(i => h0 + (i + 1) * 3600),
       uv_index: serie(i => Math.max(0, 9 - Math.abs(i - 1) * 1.6)), weather_code: serie(i => i < 1 ? 2 : i < 4 ? 95 : i < 6 ? 61 : 3),
-      temperature_2m: serie(i => i < 1 ? 14 : i < 5 ? 14 - 2 * i : 6), precipitation: serie(i => i > 0 && i < 6 ? 3 : 0),
+      temperature_2m: serie(i => i < 1 ? 14 : i < 5 ? 14 - 2 * i : 6), relative_humidity_2m: serie(i => i < 1 ? 45 : i < 6 ? 85 : 70), precipitation: serie(i => i > 0 && i < 6 ? 3 : 0),
+      apparent_temperature: serie(i => i < 1 ? 11 : i < 5 ? 10 - 2 * i : 2), wind_direction_10m: serie(() => 260),
       wind_speed_10m: serie(i => i < 1 ? 22 : 35), wind_gusts_10m: serie(i => i < 1 ? 48 : i < 4 ? 72 : 50),
       wind_speed_700hPa: serie(() => 40), wind_direction_700hPa: serie(() => 225) },
     radar: { t: s - 420, cubre: true, estimado: false, v: { este: 27, sur: -27 }, nucleo: { d: 22, rumbo: 225, dbz: 52, eta: 35, nivel: 2 } },

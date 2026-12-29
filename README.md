@@ -22,6 +22,7 @@ La guía del proyecto y sus fases están en [CLAUDE.md](CLAUDE.md). Están escri
 - `js/temas.js`: colores del dibujo en día, niebla y noche; los de la interfaz son variables de `css/estilo.css`. Un color nuevo debe definirse en los tres.
 - `js/perfil.js`: gráfica del desnivel.
 - `js/altimetro.js`: regla de altitud y desnivel andado. La siguiente cota (altos y bajos separados al menos 30 m) la calcula `js/track.js`.
+- `js/incendio.js`: índice FWI con 92 días de tiempo horario (se guarda solo el resultado, cada 6 horas) y clases de EFFIS. `js/velocidad.js`: velocidad de marcha con el GPS.
 - `js/meteo.js`: cálculos del tiempo (UV, previsión, lectura del radar, movimiento de la lluvia y cuándo repetir avisos). `js/tiempo.js` descarga y `js/panelmeteo.js` redacta y muestra. Los avisos llevan `{icono, titulo, cifra, sub, consejo, texto, marca}`; `texto` es la versión para el reposo.
 - En horizontal, `css/estilo.css` reparte altitud a la izquierda, botones a la derecha y datos abajo; `tumbado` en `js/app.js` usa la misma condición. A los 5 segundos sin tocar, los botones se retiran hacia su lado (clase `apartados`); el toque que los hace volver no pulsa ninguno. El modo guantes es el atributo `data-guantes` y agranda todas las superficies de toque.
 - `js/aludes.js`: tramos de pendiente, cobertura de la cartografía oficial y boletines. La pendiente se calcula en `js/terreno.js` sobre 50 m.

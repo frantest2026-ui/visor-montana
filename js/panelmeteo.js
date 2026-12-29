@@ -1,7 +1,8 @@
 // Textos, etiquetas y avisos del tiempo.
 import { distancia } from './dibujo.js';
 import { PUNTOS } from './cinta.js';
-import { Repeticion, enHora, nivelUV, tormentaPrevista } from './meteo.js';
+import { CLASES, claseFWI } from './incendio.js';
+import { Repeticion, aAltitud, componentes, enHora, horaria, nivelUV, tormentaPrevista } from './meteo.js';
 import { Tiempo } from './tiempo.js';
 
 const $ = id => document.getElementById(id);
@@ -9,6 +10,12 @@ const MIN = 60000;
 const hacia = r => PUNTOS[Math.round(r / 45) % 8];
 const hora = s => new Date(s * 1000).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
 const uno = n => n.toFixed(1).replace('.', ',');
+
+/** «cara 18 · dcha 12»: solo las partes que se notan. */
+export function textoComponentes({ cara, derecha }) {
+  const c = Math.round(Math.abs(cara)), d = Math.round(Math.abs(derecha));
+  return [c >= 2 && `${cara > 0 ? 'cara' : 'cola'} ${c}`, d >= 2 && `${derecha > 0 ? 'dcha' : 'izq'} ${d}`].filter(Boolean).join(' · ');
+}
 
 export const textoSol = u => `Índice UV ${Math.round(u)}, ${nivelUV(u)}. Es buen momento para ponerse protector solar, también en labios, nariz y orejas. La nieve y la altitud aumentan la radiación.`;
 export function textoNucleo(n) {
@@ -60,7 +67,9 @@ export function preparaTiempo({ opciones, guarda, suena, cambia }) {
   let visto = 0;
   try { visto = +localStorage.getItem('visor-sol') || 0; } catch { /* igual */ }
   const sol = new Repeticion(visto), radar = new Repeticion(), previsto = new Repeticion(), cola = [];
-  let lugar = null, real = false;
+  let lugar = null, real = false, suelo = null;
+  /** Temperatura prevista, llevada a la altitud del suelo que se pisa. */
+  const aqui = t => t == null ? null : aAltitud(t, tiempo.prevision?.altitud, suelo);
   const tiempo = new Tiempo(() => { mira(); cambia(); });
 
   /** Radar reciente y con cobertura; si no, no se saca ninguna conclusión de él. */
@@ -152,9 +161,17 @@ export function preparaTiempo({ opciones, guarda, suena, cambia }) {
       c.push(crea('div', 'tarjeta uv' + (Math.round(u) >= 8 ? ' mal' : Math.round(u) >= 6 ? ' atento' : ''), crea('small', '', 'Índice UV'), crea('b', '', String(Math.round(u))), crea('span', '', nivelUV(u)), escala,
         max > u + 0.3 ? crea('p', '', `Máximo de hoy: ${uno(max)}, hacia las ${hora(cuando)}`) : ''));
       const racha = v('wind_gusts_10m');
-      c.push(crea('div', 'tarjeta' + (racha >= 70 ? ' mal' : racha >= 50 ? ' atento' : ''), crea('small', '', 'Rachas'), crea('b', '', num('wind_gusts_10m')), crea('span', '', 'km/h'), crea('p', '', `Viento medio: ${num('wind_speed_10m')} km/h`)));
-      c.push(crea('div', 'tarjeta', crea('small', '', 'Temperatura'), crea('b', '', num('temperature_2m') + '°')));
+      c.push(crea('div', 'tarjeta' + (racha >= 70 ? ' mal' : racha >= 50 ? ' atento' : ''), crea('small', '', 'Rachas'), crea('b', '', num('wind_gusts_10m')), crea('span', '', 'km/h'), crea('p', '', `Viento medio: ${num('wind_speed_10m')} km/h${horaria(p, 'wind_direction_10m', s) === null ? '' : ', del ' + hacia(horaria(p, 'wind_direction_10m', s))}`)));
+      c.push(crea('div', 'tarjeta', crea('small', '', 'Temperatura'), crea('b', '', (v('temperature_2m') === null ? '–' : Math.round(aqui(v('temperature_2m')))) + '°'),
+        crea('p', '', [v('apparent_temperature') !== null && `Sensación: ${Math.round(aqui(v('apparent_temperature')))}°`, v('relative_humidity_2m') !== null && `Humedad: ${num('relative_humidity_2m')} %`].filter(Boolean).join('. '))));
     } else c.push(crea('p', 'nota ancho', p ? 'La previsión guardada ya ha caducado.' : tiempo.fallos.prevision || sinRed ? 'No se ha podido consultar la previsión. Se volverá a intentar.' : 'Consultando la previsión…'));
+    const f = tiempo.indiceFuego(s), man = tiempo.indiceFuego(s + 86400);
+    if (f !== null) {
+      const k = claseFWI(f), escala = crea('div', 'escala-uv fuego', crea('i'));
+      escala.firstChild.style.left = Math.min(100, f / 60 * 100) + '%';
+      c.push(crea('div', 'tarjeta uv' + (k >= 4 ? ' mal' : k === 3 ? ' atento' : ''), crea('small', '', 'Peligro de incendio hoy, estimado'), crea('b', '', CLASES[k]), escala,
+        crea('p', '', `Índice FWI ${Math.round(f)}${man === null ? '' : `. Mañana: ${CLASES[claseFWI(man)]}`}. ${k >= 3 ? 'Conviene no usar fuego y mirar si hay accesos cerrados. ' : ''}Emergencias: 112.`)));
+    } else c.push(crea('p', 'nota ancho', tiempo.fallos.fuego || sinRed ? 'Peligro de incendio: sin datos.' : 'Calculando el peligro de incendio…'));
     if (p && Date.now() - p.bajada > 90 * MIN) c.push(crea('p', 'nota ancho', `Previsión descargada a las ${hora(p.bajada / 1000)}.`));
     $('tiempo-datos').replaceChildren(...c);
 
@@ -163,7 +180,7 @@ export function preparaTiempo({ opciones, guarda, suena, cambia }) {
     if (p) for (let i = 0; i < p.time.length && horas.length < 12; i++) {
       if (p.time[i] + 3600 <= s) continue;
       const h = new Date(p.time[i] * 1000).getHours(), que = iconoTiempo(p.weather_code[i], h < 7 || h > 20);
-      const e = crea('div', que === 'rayo' ? 'mal' : '', crea('small', '', horas.length ? h + ' h' : 'Ahora'), icono(que), crea('b', '', p.temperature_2m[i] == null ? '–' : Math.round(p.temperature_2m[i]) + '°'),
+      const e = crea('div', que === 'rayo' ? 'mal' : '', crea('small', '', horas.length ? h + ' h' : 'Ahora'), icono(que), crea('b', '', p.temperature_2m[i] == null ? '–' : Math.round(aqui(p.temperature_2m[i])) + '°'),
         crea('span', '', p.wind_gusts_10m[i] == null ? '' : Math.round(p.wind_gusts_10m[i]) + ' km/h'));
       e.setAttribute('role', 'img');
       e.setAttribute('aria-label', `${h} horas: ${NOMBRE[que]}, ${e.children[2].textContent}, rachas de ${e.children[3].textContent}`);
@@ -196,9 +213,9 @@ export function preparaTiempo({ opciones, guarda, suena, cambia }) {
   let tMira = 0;
   return {
     abre, avisa,
-    entra(m) { real = m === 'camara'; lugar = null; tiempo.olvida(); cola.length = 0; pintaAlerta(); radar.nivel = radar.ultimo = previsto.nivel = previsto.ultimo = 0; },
-    vigila(l) {
-      lugar = l;
+    entra(m) { real = m === 'camara'; lugar = suelo = null; tiempo.olvida(); cola.length = 0; pintaAlerta(); radar.nivel = radar.ultimo = previsto.nivel = previsto.ultimo = 0; },
+    vigila(l, h) {
+      lugar = l; suelo = h ?? null;
       tiempo.vigila(l.lat, l.lon);
       if (Date.now() - tMira > MIN) { tMira = Date.now(); mira(); pintaPanel(); }
     },
@@ -219,11 +236,17 @@ export function preparaTiempo({ opciones, guarda, suena, cambia }) {
       return n?.nivel === 2 ? 2 : n || (p && tormentaPrevista(p, Date.now() / 1000)) ? 1 : 0;
     },
     /** Etiquetas de la pantalla: [texto, malo]. */
-    etiquetas() {
+    etiquetas(rumbo) {
       const p = tiempo.prevision, u = p ? enHora(p, 'uv_index', Date.now() / 1000) : null, r = radarUtil(), n = r?.nucleo;
+      const s = Date.now() / 1000, t = p ? aqui(enHora(p, 'temperature_2m', s)) : null, h = p ? enHora(p, 'relative_humidity_2m', s) : null, f = tiempo.indiceFuego(s);
+      const st = p ? aqui(enHora(p, 'apparent_temperature', s)) : null, vv = p ? enHora(p, 'wind_speed_10m', s) : null, vd = p ? horaria(p, 'wind_direction_10m', s) : null;
       const uv = u === null ? ['', false] : [`${Math.round(u)} ${nivelUV(u)}`, Math.round(u) >= 8];
       const sin = tiempo.radar || tiempo.fallos.radar || navigator.onLine === false;
-      return { uv, radar: n ? [`${distancia(n.d * 1000)} ${hacia(n.rumbo)}${n.eta === null ? '' : `\nen ${n.eta < 10 ? '<10' : Math.round(n.eta / 5) * 5} min`}`, true]
+      return { uv, sens: [st === null ? '' : `${Math.round(st)}°`],
+        viento: [vv === null ? '' : `${Math.round(vv)} km/h${vd === null || vv < 1 ? '' : ' ' + hacia(vd)}`, vv >= 50],
+        comp: vv === null || vd === null || rumbo === null || vv < 1 ? null : { texto: textoComponentes(componentes(vv, vd, rumbo)), giro: vd + 180 - rumbo },
+        temp: [t === null ? '' : `${Math.round(t)}°`], hum: [h === null ? '' : `${Math.round(h)} %`],
+        fuego: f !== null ? [CLASES[claseFWI(f)], claseFWI(f) >= 3] : tiempo.fallos.fuego && lugar ? ['sin datos', true] : ['', false], radar: n ? [`${distancia(n.d * 1000)} ${hacia(n.rumbo)}${n.eta === null ? '' : `\nen ${n.eta < 10 ? '<10' : Math.round(n.eta / 5) * 5} min`}`, true]
         : r ? ['sin lluvia fuerte', false] : sin && lugar ? ['sin datos', true] : ['', false] };
     },
     /** Dirección del núcleo, para señalarla en la brújula. */

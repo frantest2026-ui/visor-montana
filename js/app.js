@@ -10,6 +10,7 @@ import { Boletines } from './boletines.js';
 import { INICIO, TRACK, tiempoSimulado } from './ejemplo.js';
 import { pintadoEn, url as urlMapa, urlFoto } from './mapa.js';
 import { Repeticion } from './meteo.js';
+import { Velocidad } from './velocidad.js';
 import { TEMAS, pal, ponPaleta } from './temas.js';
 import { preparaTiempo } from './panelmeteo.js';
 import { Track, leeGPX } from './track.js';
@@ -24,7 +25,7 @@ const LUGARES = [
 ];
 
 // ---------- Opciones ----------
-const opciones = { crestas: true, curvas: true, altitudes: true, cumbres: true, collados: true, aguas: true, track: true, corona: true, regla: true, tormentas: true, avisoUV: 8, grafica: true, guantes: false, tema: 'dia', pendiente: false, aludes: false, mapa: false, mapaOpacidad: 60, paso: 50, alcance: 50000, ahorro: true, sonido: true, opacidad: 90, campo: 65, altura: 2, sabeEsconder: false };
+const opciones = { crestas: true, curvas: true, altitudes: true, cumbres: true, collados: true, aguas: true, track: true, corona: true, aire: true, regla: true, tormentas: true, avisoUV: 8, grafica: true, guantes: false, tema: 'dia', pendiente: false, aludes: false, mapa: false, mapaOpacidad: 60, paso: 50, alcance: 50000, ahorro: true, sonido: true, opacidad: 90, campo: 65, altura: 2, sabeEsconder: false };
 try {
   const g = JSON.parse(localStorage.getItem('visor-opciones') || '{}');
   for (const k in opciones) if (typeof g[k] === typeof opciones[k]) opciones[k] = g[k];
@@ -157,9 +158,11 @@ function alMoverAbs(e) {
   if (orient.base) { aMano = false; movido = true; }
 }
 
+let marcha = new Velocidad();
 function alSituar(p) {
   const c = p.coords;
   errorGPS = '';
+  marcha.anota(c, Date.now());
   gps = { lat: c.latitude, lon: c.longitude, precision: c.accuracy };
   if (!observador) pideMalla(gps.lat, gps.lon);
   else if (!cargando) {
@@ -250,7 +253,7 @@ function entra(m) {
   textoAyuda = avisoVisto = '';
   aMano = m === 'demo';
   asoma();
-  andado = new Desnivel();
+  andado = new Desnivel(); marcha = new Velocidad();
   meteo.entra(m);
   observador = infoMalla = gps = null;
   errorCarga = errorGPS = errorCamara = errorNombres = textoCarga = '';
@@ -515,6 +518,8 @@ function colocaAltitud() {
   const e = $('altitud'), c = $('altimetro');
   let arriba = $('estado').getBoundingClientRect().bottom + 6, abajo = $('visor').lastElementChild.getBoundingClientRect().top - 6;
   const y = $('leyenda');
+  // En pantallas muy bajas puede no quedar sitio para la leyenda.
+  y.style.visibility = tumbado.matches && !y.hidden && abajo - arriba < y.offsetHeight - 4 ? 'hidden' : '';
   if (!y.hidden) y.style.top = Math.round(Math.max(arriba, (arriba + abajo - y.offsetHeight) / 2)) + 'px';
   // En horizontal la regla tiene su propia columna, encima de los botones de la izquierda.
   if (tumbado.matches) { arriba = $('cinta').getBoundingClientRect().bottom - 8; abajo = $('tema').getBoundingClientRect().top - 6; }
@@ -666,7 +671,7 @@ function cuadro(t) {
   if (t - tTexto > 250) {
     tTexto = t; vigilaBotones(t); vigilaSensores(t); vigilaReposo(t);
     const l = (modo === 'camara' && gps) || observador;
-    if (l) meteo.vigila(l);
+    if (l) meteo.vigila(l, infoMalla?.suelo);
     if (opciones.aludes) oficiales.vigila();
     if (opciones.aludes && t - tBoletin > 60000) { tBoletin = t; cambiaBoletin(); pintaAludes(); }
     estado();
@@ -774,8 +779,15 @@ function estado() {
   pon('aviso', aviso, grave);
   $('aviso').hidden = !aviso || (!grave && !sensor && !errorGPS && !errorCarga && performance.now() - tAviso > 9000);
   $('activa').hidden = !sensor;
-  const e = meteo.etiquetas();
-  pon('uv', ...e.uv); pon('radar', ...e.radar);
+  const seguro = modo === 'demo' || (!parados() && !aMano && (orient.fijo || orient.fino));
+  const e = meteo.etiquetas(b && seguro ? rumboDe(b) : null);
+  $('aire').hidden = !opciones.aire;
+  pon('uv', ...e.uv); pon('radar', ...e.radar); pon('temp', ...e.temp); pon('hum', ...e.hum); pon('fuego', ...e.fuego);
+  pon('sens', ...e.sens); pon('viento', ...e.viento);
+  $('comp').hidden = !e.comp;
+  pon('comp-t', e.comp?.texto || '');
+  if (e.comp) { $('flecha').style.transform = `rotate(${Math.round(e.comp.giro)}deg)`; }
+  pon('marcha', modo === 'camara' ? marcha.texto(Date.now()) : simula ? '3,8 km/h' : '');
   $('tiempo').dataset.nivel = meteo.nivel();
   if (reposo) {
     pon('reposo-aviso', [meteo.alerta(), grave || errorGPS ? aviso : ''].filter(Boolean).join('\n'));
@@ -970,6 +982,8 @@ function preparaPanel() {
   $('o-regla').checked = opciones.regla;
   $('o-regla').onchange = e => { opciones.regla = e.target.checked; pintaRuta(); guarda(); pide(); };
   const corona = () => { $('cinta').hidden = !opciones.corona; };
+  $('o-aire').checked = opciones.aire;
+  $('o-aire').onchange = e => { opciones.aire = e.target.checked; estado(); pintaRuta(); guarda(); pide(); };
   $('o-corona').checked = opciones.corona; corona();
   $('o-corona').onchange = e => { opciones.corona = e.target.checked; corona(); guarda(); pide(); };
   $('o-track').checked = opciones.track;

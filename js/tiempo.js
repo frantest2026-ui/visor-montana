@@ -1,10 +1,11 @@
 // Descarga de la previsión (Open-Meteo) y del radar de lluvia (RainViewer).
 import { deRed } from './almacen.js';
 import { RAD, distanciaRumbo, teselaX, teselaY } from './geo.js';
+import { serieFWI } from './incendio.js';
 import { ALCANCE_RADAR, amenaza, dbzDe, movimiento, vientoComoMovimiento } from './meteo.js';
 
 const Z = 7, T = 256; // el servicio gratuito no da más detalle
-const CAMPOS = 'uv_index,weather_code,precipitation,temperature_2m,wind_speed_10m,wind_gusts_10m,wind_speed_700hPa,wind_direction_700hPa';
+const CAMPOS = 'uv_index,weather_code,precipitation,temperature_2m,relative_humidity_2m,apparent_temperature,wind_speed_10m,wind_direction_10m,wind_gusts_10m,wind_speed_700hPa,wind_direction_700hPa';
 const MIN = 60000;
 
 async function tesela(url, coberturaSolo = false) {
@@ -50,12 +51,14 @@ async function bajaRadar(lat, lon, prevision) {
 export class Tiempo {
   constructor(avisa) {
     this.avisa = avisa;
-    this.fallos = { prevision: 0, radar: 0 };
-    this.proxima = { prevision: 0, radar: 0 };
-    this.lugar = null; this.prevision = this.radar = null; this.vuelta = 0;
+    this.fallos = { prevision: 0, radar: 0, fuego: 0 };
+    this.proxima = { prevision: 0, radar: 0, fuego: 0 };
+    this.lugar = null; this.fuego = this.prevision = this.radar = null; this.vuelta = 0;
     try {
       const g = JSON.parse(localStorage.getItem('visor-tiempo') || 'null');
       if (g?.p?.time?.length) this.guardada = g;
+      const f = JSON.parse(localStorage.getItem('visor-fuego') || 'null');
+      if (Array.isArray(f?.dias)) this.fuegoGuardado = f;
     } catch { /* sin previsión guardada */ }
   }
 
@@ -65,10 +68,15 @@ export class Tiempo {
     if (!this.lugar || distanciaRumbo(this.lugar.lat, this.lugar.lon, lat, lon).d > 5000) {
       // Al servicio solo se le envía la posición redondeada, a un kilómetro más o menos.
       this.lugar = { lat: +lat.toFixed(2), lon: +lon.toFixed(2) };
-      this.vuelta++; this.radar = null; this.prevision = null;
-      this.proxima = { prevision: 0, radar: 0 }; this.fallos = { prevision: 0, radar: 0 };
+      this.vuelta++; this.radar = null; this.prevision = null; this.fuego = null;
+      this.proxima = { prevision: 0, radar: 0, fuego: 0 }; this.fallos = { prevision: 0, radar: 0, fuego: 0 };
       const g = this.guardada;
       if (g && distanciaRumbo(g.lat, g.lon, lat, lon).d < 30000) this.prevision = { ...g.p, bajada: g.t };
+      const f = this.fuegoGuardado;
+      if (f && distanciaRumbo(f.lat, f.lon, lat, lon).d < 30000) {
+        this.fuego = f.dias;
+        if (ahora - f.t < 360 * MIN) this.proxima.fuego = f.t + 360 * MIN;
+      }
     }
     if (navigator.onLine === false) return;
     if (ahora >= this.proxima.prevision) this.pide('prevision', 45, () => this.bajaPrevision());
@@ -77,6 +85,7 @@ export class Tiempo {
       const r = await bajaRadar(this.lugar.lat, this.lugar.lon, this.prevision);
       if (v === this.vuelta) this.radar = r;
     });
+    else if (ahora >= this.proxima.fuego && !this.pidiendo && this.proxima.radar !== Infinity) this.pide('fuego', 360, () => this.bajaFuego());
   }
 
   async pide(que, minutos, f) {
@@ -96,13 +105,28 @@ export class Tiempo {
     const { lat, lon } = this.lugar, v = this.vuelta;
     const r = await (await deRed(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&hourly=${CAMPOS}&past_hours=1&forecast_hours=36&timeformat=unixtime`)).json();
     if (v !== this.vuelta || !r.hourly?.time?.length) return;
-    this.guardada = { lat, lon, t: Date.now(), p: r.hourly };
-    this.prevision = { ...r.hourly, bajada: Date.now() };
+    this.guardada = { lat, lon, t: Date.now(), p: { ...r.hourly, altitud: r.elevation ?? null } };
+    this.prevision = { ...this.guardada.p, bajada: Date.now() };
     try { localStorage.setItem('visor-tiempo', JSON.stringify(this.guardada)); } catch { /* sin sitio */ }
   }
 
-  /** Datos inventados para la simulación; no se descarga nada. */
-  simula({ prevision, radar }) { this.vuelta++; this.simulado = true; this.prevision = prevision; this.radar = radar; }
+  /** El índice de incendios acumula la sequía: hace falta el tiempo de las semanas anteriores. */
+  async bajaFuego() {
+    const { lat, lon } = this.lugar, v = this.vuelta;
+    const r = await (await deRed(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&hourly=temperature_2m,relative_humidity_2m,wind_speed_10m,precipitation&past_days=92&forecast_days=3&timeformat=unixtime`)).json();
+    if (v !== this.vuelta) return;
+    const dias = serieFWI(r.hourly);
+    if (dias.length < 40) throw new Error('Serie demasiado corta');
+    this.fuego = dias.slice(-4);
+    this.fuegoGuardado = { lat, lon, t: Date.now(), dias: this.fuego };
+    try { localStorage.setItem('visor-fuego', JSON.stringify(this.fuegoGuardado)); } catch { /* sin sitio */ }
+  }
 
-  olvida() { this.simulado = false; this.prevision = this.radar = null; this.lugar = null; this.vuelta++; }
+  /** Índice del día que contiene «s» (segundos), o null. */
+  indiceFuego(s) { return this.fuego?.find(x => x.dia === Math.floor(s / 86400))?.fwi ?? null; }
+
+  /** Datos inventados para la simulación; no se descarga nada. */
+  simula({ prevision, radar, fuego }) { this.vuelta++; this.simulado = true; this.prevision = prevision; this.radar = radar; this.fuego = fuego; }
+
+  olvida() { this.simulado = false; this.fuego = this.prevision = this.radar = null; this.lugar = null; this.vuelta++; }
 }

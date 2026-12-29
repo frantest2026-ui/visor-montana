@@ -73,12 +73,18 @@
     <div id="estado">
       <div class="lado">
         <p class="dato"><small id="gps-l">GPS</small><b id="gps"></b></p>
+        <p class="dato" aria-label="Velocidad"><b id="marcha"></b></p>
         <p class="dato"><small>UV</small><b id="uv"></b></p>
       </div>
       <b id="rumbo"></b>
       <div class="lado der">
         <p class="dato"><small>Brújula</small><b id="brujula"></b></p>
+        <p class="dato"><small>Incendio</small><b id="fuego"></b></p>
         <p class="dato"><small>Radar</small><b id="radar"></b></p>
+      </div>
+      <div id="aire" hidden>
+        <p class="dato"><span><small>Temp</small> <b id="temp"></b></span><span><small>Sens</small> <b id="sens"></b></span><span><small>Hum</small> <b id="hum"></b></span></p>
+        <p class="dato"><span><small>Viento</small> <b id="viento"></b></span><span id="comp" hidden><svg id="flecha" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 15V2M3.500 6.500 8 2l4.500 4.500"/></svg> <b id="comp-t"></b></span></p>
       </div>
     </div>
     <p id="aviso" role="status"></p>
@@ -142,6 +148,7 @@
   <h3>Próximas horas</h3>
   <div id="tiempo-horas" tabindex="0" role="group" aria-label="Previsión por horas"></div>
   <a class="boton principal" id="va-aemet" href="https://www.aemet.es/es/eltiempo/prediccion/avisos" target="_blank" rel="noopener">Avisos oficiales de AEMET</a>
+  <a class="boton" href="https://www.aemet.es/es/eltiempo/prediccion/incendios" target="_blank" rel="noopener">Mapa oficial de incendios de AEMET</a>
   <div class="enlaces tres">
     <a class="boton" href="https://www.aemet.es/es/eltiempo/observacion/rayos" target="_blank" rel="noopener">Rayos</a>
     <a class="boton" id="va-windy" href="https://www.windy.com/" target="_blank" rel="noopener">Windy</a>
@@ -154,6 +161,7 @@
     <select id="o-uv"><option value="3">Desde UV 3, moderado</option><option value="6">Desde UV 6, alto</option><option value="8">Desde UV 8, muy alto</option><option value="0">Nunca</option></select></label>
   <button id="ejemplo">Ver un ejemplo de los avisos</button>
   <p class="nota">Los avisos solo aparecen con la web abierta y la pantalla encendida. El radar llega con unos diez minutos de retraso, no detecta rayos y entre montañas puede no ver la lluvia.</p>
+  <p class="nota">El peligro de incendio es una estimación propia con el índice FWI y las clases del sistema europeo EFFIS. No indica si hay fuegos activos ni si el acceso está permitido: eso lo dice cada comunidad autónoma.</p>
   <p class="nota">Previsión: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a>, CC BY 4.0, datos interpolados. Radar: <a href="https://www.rainviewer.com/" target="_blank" rel="noopener">RainViewer</a>.</p>
 </section>
 
@@ -200,6 +208,7 @@
   <h3>Instrumentos</h3>
   <div class="dos">
     <label class="linea"><span>Corona</span><input type="checkbox" id="o-corona"></label>
+    <label class="linea"><span>Aire y viento</span><input type="checkbox" id="o-aire"></label>
     <label class="linea"><span>Regla de altitud</span><input type="checkbox" id="o-regla"></label>
     <label class="linea"><span>Gráfica</span><input type="checkbox" id="o-grafica"></label>
     <label class="linea"><span>Sonido</span><input type="checkbox" id="o-sonido"></label>

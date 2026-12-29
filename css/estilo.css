@@ -56,13 +56,19 @@ header { position: absolute; z-index: 1; top: calc(8px + var(--sa)); left: calc(
 .der .dato b { white-space: pre-line; text-align: right; }
 #rumbo.mal { border-color: var(--mal); color: var(--mal); }
 #rumbo:empty { visibility: hidden; }
+#aire { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: flex-start; gap: 6px; margin-top: -5px; }
+#aire .dato { gap: 0 8px; }
+#aire .dato:last-child { border-left: 0; border-right: 2px solid var(--linea); flex-direction: column; align-items: flex-end; }
+#aire span { white-space: nowrap; line-height: 15px; }
+#aire span:has(b:empty) { display: none; }
+#flecha { width: 13px; height: 13px; vertical-align: -2px; fill: none; stroke: var(--acento); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 .lado { display: grid; gap: 3px; justify-items: start; }
 .lado.der { justify-items: end; }
 .dato { display: flex; align-items: baseline; gap: 6px; padding: 3px 7px; background: var(--panel); border-left: 2px solid var(--linea); }
 .der .dato { border-left: 0; border-right: 2px solid var(--linea); }
 .dato b { font: 600 12px/1.3 var(--letra); }
 .dato b.mal { color: var(--mal); }
-.dato:has(b:empty) { display: none; }
+.lado .dato:has(b:empty), #aire .dato:not(:has(b:not(:empty))) { display: none; }
 .dato:has(b.mal) { border-color: var(--mal); }
 #aviso, #ayuda { max-width: 440px; text-align: center; font-size: 13px; padding: 5px 10px; background: var(--panel); border-radius: 3px; }
 /* Avisos: banda translúcida de lado a lado, con la cifra que importa en grande. */
@@ -151,6 +157,7 @@ nav svg { width: 27px; height: 27px; fill: none; stroke: currentColor; stroke-wi
   .lado { display: flex; flex-wrap: wrap; }
   /* La brújula sigue centrada; las casillas se acercan a cada columna. */
   .lado { margin-left: calc(var(--li) - var(--lado)); }
+  #aire { margin-left: calc(var(--li) - var(--lado)); margin-right: calc(var(--ld) - var(--lado)); }
   .lado.der { justify-content: flex-end; margin: 0 calc(var(--ld) - var(--lado)) 0 0; }
   #altitud { left: var(--mi); }
   #leyenda { right: var(--ld); }
@@ -163,9 +170,9 @@ nav svg { width: 27px; height: 27px; fill: none; stroke: currentColor; stroke-wi
   nav .menor { position: fixed; left: var(--mi); bottom: 8px; width: var(--col); height: var(--menor, 58px); min-height: 0; }
   #tema { bottom: calc(14px + var(--menor, 58px)); }
   /* Sin tocar la pantalla, cada columna se retira hacia su lado: arranca y frena con suavidad. */
-  nav button, .lado.der, #leyenda { transition: transform .6s cubic-bezier(.65, 0, .35, 1); }
+  nav button, .lado.der, #aire .dato:last-child, #leyenda { transition: transform .6s cubic-bezier(.65, 0, .35, 1); }
   /* Brújula, radar y leyenda ocupan entonces el sitio de los botones. */
-  .apartados :is(.lado.der, #leyenda) { transform: translateX(calc(var(--ld) - var(--md))); }
+  .apartados :is(.lado.der, #aire .dato:last-child, #leyenda) { transform: translateX(calc(var(--ld) - var(--md))); }
   .apartados nav button { pointer-events: none; transform: translateX(calc(100% + var(--md) + 12px)); }
   .apartados nav .menor { transform: translateX(calc(-100% - var(--mi) - 12px)); }
   /* Datos y gráfica, uno junto a otro. */
@@ -221,6 +228,7 @@ nav svg { width: 27px; height: 27px; fill: none; stroke: currentColor; stroke-wi
 .tarjeta span { font-size: 17px; font-weight: 700; }
 .tarjeta p { font-size: 13px; color: var(--suave); }
 .escala-uv { position: relative; height: 10px; margin: 6px 0 8px; border-radius: 5px; background: linear-gradient(90deg, #4fae4a 0 24%, #f2c300 26% 49%, #f07f13 51% 66%, #d8261c 68% 91%, #8f3fc0 93%); }
+.escala-uv.fuego { background: linear-gradient(90deg, #4fae4a 0 8%, #a7c83a 9% 18%, #f2c300 19% 35%, #f07f13 36% 63%, #d8261c 64% 83%, #6d1511 84%); }
 [data-tema=noche] .escala-uv { background: linear-gradient(90deg, #2a0603, #ff7a62); }
 .escala-uv i { position: absolute; top: -4px; width: 6px; height: 18px; margin-left: -3px; background: #fff; border: 1.5px solid #000; border-radius: 3px; }
 [data-tema=noche] .escala-uv i { background: #ff9c86; }
@@ -312,4 +320,4 @@ output { color: var(--suave); font-variant-numeric: tabular-nums; }
   [data-guantes] #ruta-perfil { height: 48px; }
   [data-guantes] #alerta button { min-width: 150px; }
 }
-@media (prefers-reduced-motion: reduce) { nav button, .lado.der, #leyenda { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { nav button, .lado.der, #aire .dato:last-child, #leyenda { transition: none !important; } }
