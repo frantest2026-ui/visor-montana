@@ -19,16 +19,34 @@ export function rangoAltitud(h) {
   return [min - falta - aire, max + falta + aire];
 }
 
+function limpia(c) {
+  const g = c.getContext('2d'), k = Math.min(2, devicePixelRatio || 1), w = c.clientWidth, a = c.clientHeight;
+  if (c.width !== Math.round(w * k) || c.height !== Math.round(a * k)) { c.width = Math.round(w * k); c.height = Math.round(a * k); }
+  g.setTransform(k, 0, 0, k, 0, 0);
+  g.clearRect(0, 0, w, a);
+  return { g, w, a };
+}
+
+/** Todavía sin datos: una silueta tenue y cómo conseguirlos. */
+export function pintaHueco(c, renglones) {
+  const { g, w, a } = limpia(c);
+  if (!w) return;
+  const v = new Path2D();
+  for (let x = 0; x <= w; x += 4) v.lineTo(x, a * (0.62 - 0.2 * Math.sin(x / w * 7) - 0.12 * Math.sin(x / w * 17)));
+  v.lineTo(w, a); v.lineTo(0, a); v.closePath();
+  g.globalAlpha = 0.16; g.fillStyle = pal.cota; g.fill(v); g.globalAlpha = 1;
+  g.fillStyle = pal.detalle; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = '600 11px system-ui, sans-serif';
+  renglones.forEach((t, i) => g.fillText(t, w / 2, a / 2 + (i - (renglones.length - 1) / 2) * 14, w - 8));
+}
+
 /**
  * «en(s)»: altitud a s metros del inicio; «largo»: longitud total;
  * «pend»: pendiente del terreno cada PASO_TRACK metros, o null;
  * «avance»: posición actual o null; «cota»: {s, h} de la siguiente cota o null.
  */
 export function pintaPerfil(c, { en, h, largo, avance, cota, pend }) {
-  const g = c.getContext('2d'), k = Math.min(2, devicePixelRatio || 1), w = c.clientWidth, a = c.clientHeight;
-  if (c.width !== Math.round(w * k) || c.height !== Math.round(a * k)) { c.width = Math.round(w * k); c.height = Math.round(a * k); }
-  g.setTransform(k, 0, 0, k, 0, 0);
-  g.clearRect(0, 0, w, a);
+  const { g, w, a } = limpia(c);
   if (!w || !(largo > 0)) return;
   const { izq, der, arr, aba } = MARGEN, an = w - izq - der, al = a - arr - aba, [min, max] = rangoAltitud(h);
   const X = s => izq + s / largo * an, Y = v => arr + (max - v) / (max - min) * al;

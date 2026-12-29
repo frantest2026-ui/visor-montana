@@ -3,7 +3,7 @@ import { Orientacion, baseMirando, corrige, elevacionDe, rumboDe } from './orien
 import { Dibujo, distancia, metros, miles } from './dibujo.js';
 import { PUNTOS, pintaCinta } from './cinta.js';
 import { Desnivel, pintaAltimetro } from './altimetro.js';
-import { pintaPerfil } from './perfil.js';
+import { pintaHueco, pintaPerfil } from './perfil.js';
 import { boletines, conCartografia, resumenTrack, tramoDe, urlAludes } from './aludes.js';
 import { NOMBRE_GRADO, bandas, gradoArriba, gradoEn, gradoTrack, regionDe, tablaGrados, tramoAltitud, vigente } from './boletin.js';
 import { Boletines } from './boletines.js';
@@ -495,12 +495,16 @@ function pintaRuta() {
 
   $('ruta').hidden = [1, 2, 3].every(n => $('dato' + n).hidden);
   const hay = perfil || (!conTrack && modo === 'camara' && andado.h.length > 1);
-  $('grafica').hidden = !hay || !(opciones.grafica || recorre);
+  // En horizontal la gráfica tiene su sitio al lado de los datos: vacía, explica cómo llenarla.
+  const falta = hay || modo !== 'camara' || !tumbado.matches ? null
+    : conTrack ? ['Perfil: el GPX no trae', 'altitudes. Saldrá al acercarte'] : ['Perfil: carga un GPX al', 'inicio o empieza a andar'];
+  $('grafica').hidden = !(hay || falta) || !(opciones.grafica || recorre);
   $('casillas').setAttribute('aria-expanded', !$('grafica').hidden);
   $('ruta-avance').hidden = !recorre;
   colocaAltitud();
   if (!$('altitud').hidden) pintaAltimetro($('altimetro'), h, cota);
   if ($('grafica').hidden) return;
+  if (falta) { pintaHueco($('ruta-perfil'), falta); return; }
   pintaPerfil($('ruta-perfil'), perfil
     ? { en: x => track.en(perfil, x), h: perfil, largo: track.largo, avance: l?.tocado ? l.avance : null, cota: sig && { s: s + sig.d, h: sig.h }, pend: opciones.pendiente ? pendTrack : null }
     : { en: x => andado.en(x), h: andado.h, largo: andado.largo, avance: andado.largo, cota: null });
@@ -813,7 +817,7 @@ document.querySelector('nav').addEventListener('focusin', asoma);
 document.querySelector('nav').addEventListener('click', e => {
   if (despierta && e.detail) { e.stopPropagation(); e.preventDefault(); }
 }, true);
-document.querySelector('nav').addEventListener('transitionend', e => { if (e.propertyName === 'transform' && modo) pide(); });
+$('visor').addEventListener('transitionend', e => { if (e.propertyName === 'transform' && modo) pide(); });
 
 let tAyuda = 0, textoAyuda = '';
 /** Las indicaciones se retiran solas: basta con leerlas una vez. */
