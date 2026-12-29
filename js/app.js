@@ -512,7 +512,7 @@ function colocaAltitud() {
   const y = $('leyenda');
   if (!y.hidden) y.style.top = Math.round(Math.max(arriba, (arriba + abajo - y.offsetHeight) / 2)) + 'px';
   // En horizontal la regla tiene su propia columna, encima de los botones de la izquierda.
-  if (tumbado.matches) { arriba = $('visor').firstElementChild.getBoundingClientRect().top; abajo = $('tema').getBoundingClientRect().top - 6; }
+  if (tumbado.matches) { arriba = $('cinta').getBoundingClientRect().bottom - 8; abajo = $('tema').getBoundingClientRect().top - 6; }
   const alto = Math.min(220, abajo - arriba);
   e.hidden = !opciones.regla || !infoMalla || alto < 80;
   if (e.hidden) return;

@@ -50,7 +50,7 @@ h2 { font-size: 17px; }
 #visor { position: fixed; inset: 0; pointer-events: none; }
 small { font: 600 10px/1.2 var(--letra); letter-spacing: .06em; text-transform: uppercase; color: var(--suave); }
 header { position: absolute; z-index: 1; top: calc(8px + var(--sa)); left: calc(10px + var(--sl)); right: calc(10px + var(--sr)); display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; justify-items: center; }
-#cinta { width: 100%; height: 50px; margin-bottom: -4px; }
+#cinta { width: calc(100% + 14px); height: 50px; margin-bottom: -4px; }
 #estado { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 8px; align-items: start; pointer-events: auto; }
 #rumbo { font: 700 19px/1 var(--letra); padding: 7px 10px; background: var(--panel); border: 1px solid var(--acento); border-radius: 3px; min-width: 92px; text-align: center; }
 .der .dato b { white-space: pre-line; text-align: right; }
@@ -146,7 +146,8 @@ nav svg { width: 27px; height: 27px; fill: none; stroke: currentColor; stroke-wi
   [data-muesca=izq] #visor { --md: 8px; }
   [data-muesca=der] #visor { --mi: 8px; }
   header { left: var(--lado); right: var(--lado); top: calc(6px + var(--sa)); }
-  #cinta { margin-bottom: -8px; }
+  /* La corona va de borde a borde; botones y regla empiezan justo debajo. */
+  #cinta { width: calc(100vw - 20px); margin-bottom: -8px; }
   .lado { display: flex; flex-wrap: wrap; }
   /* La brújula sigue centrada; las casillas se acercan a cada columna. */
   .lado { margin-left: calc(var(--li) - var(--lado)); }
@@ -157,7 +158,7 @@ nav svg { width: 27px; height: 27px; fill: none; stroke: currentColor; stroke-wi
   body.ajustando :is(#activa, #aviso:not(.mal)) { display: none; }
   [data-guantes] #activa { min-height: 72px; }
   footer { left: var(--li); right: var(--ld); bottom: var(--pie); z-index: 2; }
-  nav { position: fixed; right: var(--md); top: calc(6px + var(--sa)); bottom: 8px; width: var(--col); flex-direction: column; justify-content: center; pointer-events: none; }
+  nav { position: fixed; right: var(--md); top: calc(38px + var(--sa)); bottom: 8px; width: var(--col); flex-direction: column; justify-content: center; pointer-events: none; }
   nav button { pointer-events: auto; min-height: 0; max-height: 96px; padding: 2px 0; font-size: 13px; border-radius: 12px; }
   nav .menor { position: fixed; left: var(--mi); bottom: 8px; width: var(--col); height: var(--menor, 58px); min-height: 0; }
   #tema { bottom: calc(14px + var(--menor, 58px)); }
@@ -276,7 +277,7 @@ output { color: var(--suave); font-variant-numeric: tabular-nums; }
 .linea.marco input { flex: none; width: 28px; height: 28px; accent-color: var(--acento); }
 
 /* Modo guantes: superficies de toque de al menos 72 px y más separadas. */
-[data-guantes] :is(button, select, .boton, #coordenadas) { min-height: 72px; font-size: 18px; }
+[data-guantes] :is(button, select), [data-guantes] .boton, [data-guantes] #coordenadas { min-height: 72px; font-size: 18px; }
 [data-guantes] #leyenda { min-height: 0; font-size: inherit; }
 [data-guantes] :is(.caja, .fila, .panel, .enlaces, .dos, .grupo, #zoom, #zona-form) { gap: 12px; }
 [data-guantes] .principal { min-height: 84px; font-size: 21px; }
@@ -298,8 +299,8 @@ output { color: var(--suave); font-variant-numeric: tabular-nums; }
 [data-guantes] #ruta-perfil { height: 58px; }
 @media (max-height: 480px) and (orientation: landscape) {
   [data-guantes] #visor { --col: 104px; --menor: 72px; }
-  [data-guantes] nav { flex-wrap: nowrap; }
-  [data-guantes] nav button { flex: 1 1 0; min-height: 0; max-height: 110px; }
+  [data-guantes] nav { flex-wrap: nowrap; gap: 4px; }
+  [data-guantes] nav button { flex: 1 1 0; min-height: 0; max-height: 110px; gap: 1px; }
   [data-guantes] nav .menor { min-height: 0; }
   [data-guantes] #tema { bottom: calc(16px + var(--menor)); }
   [data-guantes] #ruta-perfil { height: 48px; }
