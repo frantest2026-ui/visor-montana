@@ -24,7 +24,7 @@ const LUGARES = [
 ];
 
 // ---------- Opciones ----------
-const opciones = { crestas: true, curvas: true, altitudes: true, cumbres: true, collados: true, aguas: true, track: true, corona: true, regla: true, tormentas: true, avisoUV: 8, grafica: true, guantes: false, tema: 'dia', pendiente: false, aludes: false, mapa: false, mapaOpacidad: 60, paso: 50, alcance: 50000, ahorro: true, sonido: true, opacidad: 90, campo: 65, altura: 2 };
+const opciones = { crestas: true, curvas: true, altitudes: true, cumbres: true, collados: true, aguas: true, track: true, corona: true, regla: true, tormentas: true, avisoUV: 8, grafica: true, guantes: false, tema: 'dia', pendiente: false, aludes: false, mapa: false, mapaOpacidad: 60, paso: 50, alcance: 50000, ahorro: true, sonido: true, opacidad: 90, campo: 65, altura: 2, sabeEsconder: false };
 try {
   const g = JSON.parse(localStorage.getItem('visor-opciones') || '{}');
   for (const k in opciones) if (typeof g[k] === typeof opciones[k]) opciones[k] = g[k];
@@ -249,6 +249,7 @@ function entra(m) {
   ajuste = { rumbo: 0, el: 0, ladeo: 0 };
   textoAyuda = avisoVisto = '';
   aMano = m === 'demo';
+  asoma();
   andado = new Desnivel();
   meteo.entra(m);
   observador = infoMalla = gps = null;
@@ -643,7 +644,8 @@ function margenAltitud() {
   const q = $('leyenda').hidden ? null : $('leyenda').getBoundingClientRect();
   if (tumbado.matches) { // columnas laterales de arriba abajo
     const m = innerHeight / 2, n = $('capas').getBoundingClientRect();
-    return { izquierda: $('tema').getBoundingClientRect().right + 4, medio: m, semialto: m, derecha: innerWidth - (q || n).left + 4, medioD: m, semialtoD: m };
+    const izq = Math.max(0, $('tema').getBoundingClientRect().right, $('altitud').hidden ? 0 : $('altitud').getBoundingClientRect().right);
+    return { izquierda: izq + 4, medio: m, semialto: m, derecha: Math.max(0, innerWidth - (q || n).left) + 4, medioD: m, semialtoD: m };
   }
   const der = q ? { derecha: innerWidth - q.left + 4, medioD: (q.top + q.bottom) / 2, semialtoD: q.height / 2 + 14 } : { derecha: 4, medioD: 0, semialtoD: 0 };
   if ($('altitud').hidden) return { izquierda: 4, medio: 0, semialto: 0, ...der };
@@ -658,7 +660,7 @@ function cuadro(t) {
   if (!modo) return;
   if (tReintento && t > tReintento && !cargando && navigator.onLine !== false) rehazMalla();
   if (t - tTexto > 250) {
-    tTexto = t; vigilaSensores(t); vigilaReposo(t);
+    tTexto = t; vigilaBotones(t); vigilaSensores(t); vigilaReposo(t);
     const l = (modo === 'camara' && gps) || observador;
     if (l) meteo.vigila(l);
     if (opciones.aludes) oficiales.vigila();
@@ -784,6 +786,34 @@ function ponZoom(v) {
   for (const b of $('zoom').children) b.setAttribute('aria-pressed', +b.value === v);
   pide();
 }
+
+// ---------- Botones que se apartan (en horizontal) ----------
+const ESPERA = 5000, AYUDA_BOTONES = 'Toca la pantalla para volver a ver los botones.';
+let tUso = 0, despierta = false;   // último toque, y si ese toque los ha hecho volver
+const apartados = () => document.body.classList.contains('apartados');
+
+function asoma() {
+  tUso = performance.now();
+  if (!apartados()) return;
+  document.body.classList.remove('apartados');
+  if (textoAyuda === AYUDA_BOTONES) ayuda('');
+}
+function vigilaBotones(t) {
+  const ocupado = !tumbado.matches || ajustando || dedos.size || !$('activa').hidden || !$('alerta').hidden
+    || !$('panel').hidden || !$('panel-tiempo').hidden || document.querySelector('nav :focus-visible');
+  if (ocupado) { asoma(); return; }
+  if (apartados() || t - tUso < ESPERA) return;
+  document.body.classList.add('apartados');
+  if (!opciones.sabeEsconder) { opciones.sabeEsconder = true; guarda(); ayuda(AYUDA_BOTONES); }
+}
+addEventListener('pointerdown', () => { despierta = apartados(); asoma(); }, true);
+for (const n of ['pointermove', 'keydown', 'wheel']) addEventListener(n, asoma, { capture: true, passive: true });
+document.querySelector('nav').addEventListener('focusin', asoma);
+// El toque que los hace volver no pulsa el botón que llega bajo el dedo.
+document.querySelector('nav').addEventListener('click', e => {
+  if (despierta && e.detail) { e.stopPropagation(); e.preventDefault(); }
+}, true);
+document.querySelector('nav').addEventListener('transitionend', e => { if (e.propertyName === 'transform' && modo) pide(); });
 
 let tAyuda = 0, textoAyuda = '';
 /** Las indicaciones se retiran solas: basta con leerlas una vez. */
@@ -1027,6 +1057,7 @@ $('video').addEventListener('resize', pide);
 addEventListener('online', () => { intentos = 0; if (tReintento) tReintento = 1; });
 /** Lado en que queda la cámara del iPhone, para no reservar hueco en el otro. */
 function ponMuesca() {
+  asoma();
   const a = pantalla(), d = document.documentElement.dataset;
   if (a === 90) d.muesca = 'izq'; else if (a === 270) d.muesca = 'der'; else delete d.muesca;
   if (dibujo && modo) { pintaRuta(); pide(); }
