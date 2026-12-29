@@ -152,6 +152,14 @@ nav svg { width: 27px; height: 27px; fill: none; stroke: currentColor; stroke-wi
    Los dos márgenes son iguales para que el centro de la brújula coincida con el de la imagen. */
 /* En vertical los botones se esconden hacia abajo y los datos bajan a ocupar su sitio. */
 @media not all and (max-height: 480px) and (orientation: landscape) {
+  /* Temperatura, sensación y humedad, una por renglón y justo debajo de las otras casillas. */
+  #aire:not([hidden]) { display: contents; }
+  #estado { grid-template-rows: auto auto 1fr; row-gap: 3px; }
+  #estado .lado.der { grid-row: 1 / span 3; grid-column: 3; }
+  #aire .dato:first-child { grid-row: 2; grid-column: 1; justify-self: start; flex-direction: column; }
+  #aire .dato:first-child span { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; align-self: stretch; }
+  #aire .dato:first-child span:has(b:empty) { display: none; }
+  #aire .dato:last-child { grid-row: 4; grid-column: 2 / -1; justify-self: end; }
   nav, #ruta, #ayuda { transition: transform .6s cubic-bezier(.65, 0, .35, 1); }
   #altitud, #leyenda { transition: top .6s cubic-bezier(.65, 0, .35, 1); }
   .apartados nav { transform: translateY(calc(100% + 60px + var(--sb))); pointer-events: none; }
@@ -173,12 +181,19 @@ nav svg { width: 27px; height: 27px; fill: none; stroke: currentColor; stroke-wi
   .lado.der { justify-content: flex-end; margin: 0 calc(var(--ld) - var(--lado)) 0 0; }
   #altitud { left: var(--mi); }
   #leyenda { right: var(--ld); }
+  /* Los mensajes leves van bajo el rumbo, entre las casillas, para no tapar la leyenda. */
+  #aviso:not(.mal) { position: absolute; top: var(--bajo-rumbo, 88px); left: 50%; transform: translateX(-50%); width: max-content; max-width: 186px; font-size: 12px; line-height: 1.25; padding: 4px 8px; }
   /* Con poca altura, el ajuste manda sobre el aviso de la brújula. */
   body.ajustando :is(#activa, #aviso:not(.mal)) { display: none; }
   [data-guantes] #activa { min-height: 72px; }
   footer { left: var(--li); right: var(--ld); bottom: var(--pie); z-index: 2; }
   nav { position: fixed; right: var(--md); top: calc(38px + var(--sa)); bottom: 8px; width: var(--col); flex-direction: column; justify-content: center; pointer-events: none; }
   nav button { pointer-events: auto; min-height: 0; max-height: 96px; padding: 2px 0; font-size: 13px; border-radius: 12px; }
+  /* El dibujo mengua con la altura para que el texto no se salga; con cinco botones, van uno junto a otro. */
+  nav button, [data-guantes] nav button { line-height: 1.1; overflow: hidden; }
+  nav button svg, [data-guantes] nav button svg { width: clamp(18px, 8.5vh, 32px); height: clamp(18px, 8.5vh, 32px); }
+  nav:has(#deshacer:not([hidden])) button:not(.menor) { grid-auto-flow: column; align-items: center; justify-content: center; gap: 5px; font-size: 13px; }
+  nav:has(#deshacer:not([hidden])) button:not(.menor) svg { width: 22px; height: 22px; }
   nav .menor { position: fixed; left: var(--mi); bottom: 8px; width: var(--col); height: var(--menor, 58px); min-height: 0; }
   #tema { bottom: calc(14px + var(--menor, 58px)); }
   /* Sin tocar la pantalla, cada columna se retira hacia su lado: arranca y frena con suavidad. */

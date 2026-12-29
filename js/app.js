@@ -520,6 +520,7 @@ const cimaPie = () => $('visor').lastElementChild.getBoundingClientRect().top
 function colocaAltitud() {
   const e = $('altitud'), y = $('leyenda'), lejos = apartados();
   $('visor').style.setProperty('--baja', document.querySelector('nav').offsetHeight + 6 + 'px');
+  $('visor').style.setProperty('--bajo-rumbo', Math.round($('rumbo').getBoundingClientRect().bottom - $('visor').firstElementChild.getBoundingClientRect().top + 4) + 'px');
   const base = $('estado').getBoundingClientRect().bottom, pie = cimaPie() - 6;
   colocaLeyenda(y, base, pie, lejos);
   let arriba = base + 6, abajo = pie, alto = Math.min(220, abajo - arriba);
@@ -545,7 +546,7 @@ function colocaLeyenda(y, base, pie, lejos) {
   if (y.hidden) return;
   if (!tumbado.matches) {
     y.classList.remove('tira'); y.style.visibility = '';
-    y.style.top = Math.round(Math.max(base + 6, (base + 6 + pie - y.offsetHeight) / 2)) + 'px';
+    y.style.top = Math.round(Math.max(base + 6, pie - y.offsetHeight)) + 'px';
     return;
   }
   // Sin botones, los datos de abajo se corren a la izquierda y la leyenda dispone de toda la esquina derecha.
@@ -872,7 +873,9 @@ function ayuda(t) {
   textoAyuda = t;
   clearTimeout(tAyuda);
   $('ayuda').textContent = t; $('ayuda').hidden = !t;
-  tAyuda = setTimeout(() => { $('ayuda').hidden = true; }, 8000);
+  const cabe = () => { if (!tumbado.matches && !$('visor').hidden) colocaAltitud(); }; // la leyenda le deja sitio
+  cabe();
+  tAyuda = setTimeout(() => { $('ayuda').hidden = true; cabe(); }, 8000);
 }
 
 function ponTema(t) {
