@@ -1025,7 +1025,16 @@ $('deshacer').onclick = () => {
 };
 $('video').addEventListener('resize', pide);
 addEventListener('online', () => { intentos = 0; if (tReintento) tReintento = 1; });
-addEventListener('resize', () => { if (dibujo) { dibujo.mide(); pintaRuta(); pide(); } });
+/** Lado en que queda la cámara del iPhone, para no reservar hueco en el otro. */
+function ponMuesca() {
+  const a = pantalla(), d = document.documentElement.dataset;
+  if (a === 90) d.muesca = 'izq'; else if (a === 270) d.muesca = 'der'; else delete d.muesca;
+  if (dibujo && modo) { pintaRuta(); pide(); }
+}
+ponMuesca();
+addEventListener('orientationchange', ponMuesca);
+screen.orientation?.addEventListener?.('change', ponMuesca);
+addEventListener('resize', () => { ponMuesca(); if (dibujo) { dibujo.mide(); pintaRuta(); pide(); } });
 
 try {
   dibujo = new Dibujo($('gl'), $('rotulos'));

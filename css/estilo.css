@@ -66,6 +66,7 @@ header { position: absolute; z-index: 1; top: calc(8px + var(--sa)); left: calc(
 .dato:has(b.mal) { border-color: var(--mal); }
 #aviso, #ayuda { max-width: 440px; text-align: center; font-size: 13px; padding: 5px 10px; background: var(--panel); border-radius: 3px; }
 /* Avisos: banda translúcida de lado a lado, con la cifra que importa en grande. */
+#visor:has(#activa:not([hidden])) #leyenda { display: none; }
 #activa { justify-self: center; align-self: center; width: auto; padding-inline: 28px; pointer-events: auto; }
 #aviso.mal, #alerta { width: auto; max-width: none; justify-self: stretch; margin-inline: calc(-10px - var(--sl)) calc(-10px - var(--sr)); border-radius: 0; -webkit-backdrop-filter: blur(5px); backdrop-filter: blur(5px); text-shadow: 0 1px 2px rgba(0, 0, 0, .55); }
 #aviso.mal { background: var(--banda-mal); color: #fff; font-weight: 700; font-size: 19px; line-height: 1.3; padding: 12px calc(16px + var(--sr)) 12px calc(16px + var(--sl)); border-block: 2px solid #ffb09a; }
@@ -128,7 +129,6 @@ nav svg { width: 27px; height: 27px; fill: none; stroke: currentColor; stroke-wi
 #zoom button { min-width: 58px; padding: 8px 10px; font-family: var(--letra); }
 .grupo button { flex: 1; }
 #sello { font: 700 12px/1.2 var(--letra); padding: 5px 12px; background: var(--acento); color: var(--sobre); border-radius: 3px; text-align: center; }
-#fuente { font-size: 10px; line-height: 1.25; color: var(--texto); text-shadow: 0 0 3px #000, 0 0 3px #000; text-align: center; }
 /* Pantallas bajas: leyenda en dos columnas, y los datos dejan sitio mientras haya un aviso o se esté ajustando. */
 @media (max-height: 700px) {
   #leyenda { grid-auto-flow: column; gap: 10px; align-items: start; padding: 4px 6px; }
@@ -140,26 +140,36 @@ nav svg { width: 27px; height: 27px; fill: none; stroke: currentColor; stroke-wi
 /* En horizontal: altitud a la izquierda, botones en columna a la derecha y el centro libre.
    Los dos márgenes son iguales para que el centro de la brújula coincida con el de la imagen. */
 @media (max-height: 480px) and (orientation: landscape) {
-  #visor { --col: 88px; --m: max(var(--sl), var(--sr)); --lado: calc(var(--m) + var(--col) + 14px); }
+  /* El iPhone reserva el mismo margen a los dos lados; solo hace falta en el de la cámara. */
+  #visor { --col: 88px; --pie: max(6px, calc(var(--sb) - 8px)); --mi: max(8px, calc(var(--sl) - 8px)); --md: max(8px, calc(var(--sr) - 8px));
+    --li: calc(var(--mi) + var(--col) + 8px); --ld: calc(var(--md) + var(--col) + 8px); --lado: max(var(--li), var(--ld)); }
+  [data-muesca=izq] #visor { --md: 8px; }
+  [data-muesca=der] #visor { --mi: 8px; }
   header { left: var(--lado); right: var(--lado); top: calc(6px + var(--sa)); }
   #cinta { margin-bottom: -8px; }
   .lado { display: flex; flex-wrap: wrap; }
-  .lado.der { justify-content: flex-end; }
-  #altitud { left: calc(6px + var(--m)); }
-  #leyenda { right: var(--lado); }
-  footer { left: var(--lado); right: var(--lado); z-index: 2; }
-  nav { position: fixed; right: calc(6px + var(--m)); top: calc(6px + var(--sa)); bottom: calc(6px + var(--sb)); width: var(--col); flex-direction: column; justify-content: center; pointer-events: none; }
-  nav button { pointer-events: auto; max-height: 96px; font-size: 13px; }
-  nav .menor { position: fixed; left: calc(6px + var(--m)); bottom: calc(6px + var(--sb)); width: var(--col); height: var(--menor, 58px); min-height: 0; }
-  #tema { bottom: calc(12px + var(--sb) + var(--menor, 58px)); }
+  /* La brújula sigue centrada; las casillas se acercan a cada columna. */
+  .lado { margin-left: calc(var(--li) - var(--lado)); }
+  .lado.der { justify-content: flex-end; margin: 0 calc(var(--ld) - var(--lado)) 0 0; }
+  #altitud { left: var(--mi); }
+  #leyenda { right: var(--ld); }
+  /* Con poca altura, el ajuste manda sobre el aviso de la brújula. */
+  body.ajustando :is(#activa, #aviso:not(.mal)) { display: none; }
+  [data-guantes] #activa { min-height: 72px; }
+  footer { left: var(--li); right: var(--ld); bottom: var(--pie); z-index: 2; }
+  nav { position: fixed; right: var(--md); top: calc(6px + var(--sa)); bottom: 8px; width: var(--col); flex-direction: column; justify-content: center; pointer-events: none; }
+  nav button { pointer-events: auto; min-height: 0; max-height: 96px; padding: 2px 0; font-size: 13px; border-radius: 12px; }
+  nav .menor { position: fixed; left: var(--mi); bottom: 8px; width: var(--col); height: var(--menor, 58px); min-height: 0; }
+  #tema { bottom: calc(14px + var(--menor, 58px)); }
   /* Datos y gráfica, uno junto a otro. */
   #ruta { display: flex; max-width: none; }
   #casillas { flex: 2 1 0; min-width: 0; }
-  #casillas span { padding: 0 6px; }
+  #casillas { padding: 3px 0; align-items: center; }
+  #casillas span { padding: 0 7px; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 7px; }
+  #casillas small { flex-basis: 100%; }
   #casillas i { font-size: 10px; overflow: hidden; text-overflow: ellipsis; }
   #grafica { flex: 1 1 0; min-width: 0; border-top: 0; border-left: 1px solid var(--linea); }
-  #ruta-perfil { height: 58px; }
-  #fuente { font-size: 9px; }
+  #ruta-perfil { height: 48px; }
   #aviso.mal, #alerta { margin-inline: calc(-1 * var(--lado)); padding-inline: var(--lado); }
   #alerta { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; padding-block: 7px; }
   #alerta svg { width: 40px; height: 40px; }
@@ -287,10 +297,11 @@ output { color: var(--suave); font-variant-numeric: tabular-nums; }
 [data-guantes] nav svg { width: 32px; height: 32px; }
 [data-guantes] #ruta-perfil { height: 58px; }
 @media (max-height: 480px) and (orientation: landscape) {
-  [data-guantes] #visor { --col: 112px; --menor: 72px; }
+  [data-guantes] #visor { --col: 104px; --menor: 72px; }
   [data-guantes] nav { flex-wrap: nowrap; }
   [data-guantes] nav button { flex: 1 1 0; min-height: 0; max-height: 110px; }
   [data-guantes] nav .menor { min-height: 0; }
-  [data-guantes] #tema { bottom: calc(14px + var(--sb) + var(--menor)); }
+  [data-guantes] #tema { bottom: calc(16px + var(--menor)); }
+  [data-guantes] #ruta-perfil { height: 48px; }
   [data-guantes] #alerta button { min-width: 150px; }
 }
