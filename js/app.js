@@ -472,7 +472,7 @@ function pintaRuta() {
   if (sig) {
     cota = sig.h;
     const falta = sig.h - h;
-    celda(1, { alto: 'Próximo alto', bajo: 'Próximo bajo', final: 'Final' }[sig.tipo], `${falta >= 0 ? '↑' : '↓'} ${metros(Math.abs(falta))}`, `${metros(sig.h)} · ${distancia(sig.d)}`);
+    celda(1, { alto: 'Próximo alto', bajo: 'Próximo bajo', final: 'Final' }[sig.tipo], `${falta >= 0 ? '↑' : '↓'} ${metros(Math.abs(falta))}`, `${metros(sig.h)}·${distancia(sig.d)}`);
   } else if (h !== null && !sobre) {
     cota = (Math.floor(h / 100) + 1) * 100;
     celda(1, 'Siguiente cota', `↑ ${metros(cota - h)}`, metros(cota));
@@ -490,13 +490,14 @@ function pintaRuta() {
     }
     if (perfil) {
       const v = l?.tocado ? l.avance : 0; // al desviarse se conserva lo hecho
-      celda(3, 'Hecho / total', `↑${miles(track.en(track.sube, v))}/${miles(track.sube.at(-1))}`, `↓${miles(track.en(track.baja, v))}/${miles(track.baja.at(-1))}`);
+      celda(3, 'Desnivel', `↑${miles(track.en(track.sube, v))}/${miles(track.sube.at(-1))}`, `↓${miles(track.en(track.baja, v))}/${miles(track.baja.at(-1))}`);
     } else celda(3);
   } else if (modo === 'camara' && h !== null) {
     celda(2, 'Andado', distancia(andado.largo)); celda(3, 'Desnivel', `↑ ${metros(andado.sube)}`, `↓ ${metros(andado.baja)}`);
   } else { celda(2); celda(3); }
 
-  $('ruta').hidden = [1, 2, 3].every(n => $('dato' + n).hidden);
+  pintaMarcha();
+  $('ruta').hidden = [1, 2, 3, 4].every(n => $('dato' + n).hidden);
   const hay = perfil || (!conTrack && modo === 'camara' && andado.h.length > 1);
   // En horizontal la gráfica tiene su sitio al lado de los datos: vacía, explica cómo llenarla.
   const falta = hay || modo !== 'camara' || !tumbado.matches ? null
@@ -517,6 +518,11 @@ function pintaRuta() {
 /** Borde superior de los datos de abajo. En vertical bajan al esconderse los botones. */
 const cimaPie = () => $('visor').lastElementChild.getBoundingClientRect().top
   + (!tumbado.matches && apartados() ? document.querySelector('nav').offsetHeight + 6 : 0);
+/** Velocidad de marcha, entre lo andado y el desnivel. Sin lectura reciente, una raya. */
+function pintaMarcha() {
+  const v = modo === 'camara' ? marcha.texto(Date.now()) || '–' : simula ? '3,8 km/h' : '';
+  celda(4, 'Velocidad', v.split(' ')[0], v && 'km/h');
+}
 function colocaAltitud() {
   const e = $('altitud'), y = $('leyenda'), lejos = apartados();
   $('visor').style.setProperty('--baja', document.querySelector('nav').offsetHeight + 6 + 'px');
@@ -545,7 +551,9 @@ const aparece = e => e.animate?.([{ opacity: 0 }, { opacity: 1 }], 600);
 function colocaLeyenda(y, base, pie, lejos) {
   if (y.hidden) return;
   if (!tumbado.matches) {
-    y.classList.remove('tira'); y.style.visibility = '';
+    y.classList.remove('tira');
+    y.classList.toggle('tira', y.offsetHeight > pie - base - 6);
+    y.style.visibility = y.offsetHeight > pie - base ? 'hidden' : '';
     y.style.top = Math.round(Math.max(base + 6, pie - y.offsetHeight)) + 'px';
     return;
   }
@@ -817,7 +825,7 @@ function estado() {
   $('comp').hidden = !e.comp;
   pon('comp-t', e.comp?.texto || '');
   if (e.comp) { $('flecha').style.transform = `rotate(${Math.round(e.comp.giro)}deg)`; }
-  pon('marcha', modo === 'camara' ? marcha.texto(Date.now()) : simula ? '3,8 km/h' : '');
+  pintaMarcha();
   $('tiempo').dataset.nivel = meteo.nivel();
   if (reposo) {
     pon('reposo-aviso', [meteo.alerta(), grave || errorGPS ? aviso : ''].filter(Boolean).join('\n'));
