@@ -514,20 +514,49 @@ function pintaRuta() {
 }
 
 /** Centra la regla en el hueco libre del lateral. */
+/** Borde superior de los datos de abajo. En vertical bajan al esconderse los botones. */
+const cimaPie = () => $('visor').lastElementChild.getBoundingClientRect().top
+  + (!tumbado.matches && apartados() ? document.querySelector('nav').offsetHeight + 6 : 0);
 function colocaAltitud() {
-  const e = $('altitud'), c = $('altimetro');
-  let arriba = $('estado').getBoundingClientRect().bottom + 6, abajo = $('visor').lastElementChild.getBoundingClientRect().top - 6;
-  const y = $('leyenda');
-  // En pantallas muy bajas puede no quedar sitio para la leyenda.
-  y.style.visibility = tumbado.matches && !y.hidden && abajo - arriba < y.offsetHeight - 4 ? 'hidden' : '';
-  if (!y.hidden) y.style.top = Math.round(Math.max(arriba, (arriba + abajo - y.offsetHeight) / 2)) + 'px';
-  // En horizontal la regla tiene su propia columna, encima de los botones de la izquierda.
-  if (tumbado.matches) { arriba = $('cinta').getBoundingClientRect().bottom - 8; abajo = $('tema').getBoundingClientRect().top - 6; }
-  const alto = Math.min(220, abajo - arriba);
-  e.hidden = !opciones.regla || !infoMalla || alto < 80;
-  if (e.hidden) return;
-  c.style.height = alto + 'px';
+  const e = $('altitud'), y = $('leyenda'), lejos = apartados();
+  $('visor').style.setProperty('--baja', document.querySelector('nav').offsetHeight + 6 + 'px');
+  const base = $('estado').getBoundingClientRect().bottom, pie = cimaPie() - 6;
+  colocaLeyenda(y, base, pie, lejos);
+  let arriba = base + 6, abajo = pie, alto = Math.min(220, abajo - arriba);
+  if (tumbado.matches) {
+    // Con los botones a la vista, la regla va encima de los de la izquierda; sin ellos, entre las casillas y los datos.
+    const izq = [...document.querySelectorAll('.lado:not(.der), #aire .dato:first-child')].reduce((m, x) => Math.max(m, x.getBoundingClientRect().bottom), 0);
+    const con = [$('cinta').getBoundingClientRect().bottom - 8, $('tema').getBoundingClientRect().top - 6];
+    const sin = [izq + 4, $('ruta').hidden ? innerHeight - 8 : pie];
+    const a = con[1] - con[0], b = sin[1] - sin[0];
+    [arriba, abajo] = lejos ? sin : con;
+    // La misma altura en los dos sitios, si cabe, para que solo se desplace.
+    alto = Math.min(220, lejos ? (a < 80 ? b : Math.min(a, b)) : b < 80 ? a : Math.min(a, b));
+  }
+  const oculta = !opciones.regla || !infoMalla || alto < (tumbado.matches && lejos ? 50 : 80), sale = e.hidden && !oculta;
+  e.hidden = oculta;
+  if (oculta) return;
+  $('altimetro').style.height = alto + 'px';
   e.style.top = Math.round((arriba + abajo - alto) / 2) + 'px';
+  if (sale) aparece(e);
+}
+const aparece = e => e.animate?.([{ opacity: 0 }, { opacity: 1 }], 600);
+function colocaLeyenda(y, base, pie, lejos) {
+  if (y.hidden) return;
+  if (!tumbado.matches) {
+    y.classList.remove('tira'); y.style.visibility = '';
+    y.style.top = Math.round(Math.max(base + 6, (base + 6 + pie - y.offsetHeight) / 2)) + 'px';
+    return;
+  }
+  // Sin botones, los datos de abajo se corren a la izquierda y la leyenda dispone de toda la esquina derecha.
+  const arriba = base + 4, abajo = lejos ? innerHeight - 6 : pie + 2, antes = y.classList.contains('tira');
+  y.classList.remove('tira');
+  const tira = y.offsetHeight > abajo - arriba;
+  y.classList.toggle('tira', tira);
+  const fin = tira ? pie + 2 : abajo, h = y.offsetHeight;
+  y.style.visibility = h > fin - arriba + 2 ? 'hidden' : '';
+  y.style.top = Math.round(Math.max(arriba, (arriba + fin - h) / 2)) + 'px';
+  if (tira !== antes) aparece(y);
 }
 // ---------- Aludes ----------
 let zonaAlud = null, consulta = 0;   // 'dentro', 'fuera', 'sin datos', 'fallo' o null mientras se consulta
@@ -654,7 +683,7 @@ function margenAltitud() {
   if (tumbado.matches) { // columnas laterales de arriba abajo
     const m = innerHeight / 2, n = $('capas').getBoundingClientRect();
     const izq = Math.max(0, $('tema').getBoundingClientRect().right, $('altitud').hidden ? 0 : $('altitud').getBoundingClientRect().right);
-    return { izquierda: izq + 4, medio: m, semialto: m, derecha: Math.max(0, innerWidth - (q || n).left) + 4, medioD: m, semialtoD: m };
+    return { izquierda: izq + 4, medio: m, semialto: m, derecha: Math.max(0, innerWidth - (q && !$('leyenda').classList.contains('tira') ? q : n).left) + 4, medioD: m, semialtoD: m };
   }
   const der = q ? { derecha: innerWidth - q.left + 4, medioD: (q.top + q.bottom) / 2, semialtoD: q.height / 2 + 14 } : { derecha: 4, medioD: 0, semialtoD: 0 };
   if ($('altitud').hidden) return { izquierda: 4, medio: 0, semialto: 0, ...der };
@@ -688,7 +717,7 @@ function cuadro(t) {
   dibujo.pinta(b, focal(), {
     ...opciones, mapa: conImagen(), foto: !opciones.mapa && !!simula, mapaOpacidad: opciones.mapa ? opciones.mapaOpacidad : 100, relieve: modo === 'demo', avance: lugarTrack?.tocado ? lugarTrack.avance : null,
     ...margenAltitud(), arriba: $('visor').firstElementChild.getBoundingClientRect().bottom + 14,
-    abajo: innerHeight - $('visor').lastElementChild.getBoundingClientRect().top + 10,
+    abajo: innerHeight - cimaPie() + 10,
   });
 }
 
@@ -808,18 +837,23 @@ const ESPERA = 5000, AYUDA_BOTONES = 'Toca la pantalla para volver a ver los bot
 let tUso = 0, despierta = false;   // último toque, y si ese toque los ha hecho volver
 const apartados = () => document.body.classList.contains('apartados');
 
+/** Al salir o volver los botones, la regla y la leyenda cambian de sitio. */
+function recoloca() {
+  if ($('visor').hidden) return;
+  pintaRuta(); pide(); setTimeout(pide, 650);
+}
 function asoma() {
   tUso = performance.now();
   if (!apartados()) return;
-  document.body.classList.remove('apartados');
+  document.body.classList.remove('apartados'); recoloca();
   if (textoAyuda === AYUDA_BOTONES) ayuda('');
 }
 function vigilaBotones(t) {
-  const ocupado = !tumbado.matches || ajustando || dedos.size || !$('activa').hidden || !$('alerta').hidden
+  const ocupado = ajustando || dedos.size || !$('activa').hidden || !$('alerta').hidden
     || !$('panel').hidden || !$('panel-tiempo').hidden || document.querySelector('nav :focus-visible');
   if (ocupado) { asoma(); return; }
   if (apartados() || t - tUso < ESPERA) return;
-  document.body.classList.add('apartados');
+  document.body.classList.add('apartados'); recoloca();
   if (!opciones.sabeEsconder) { opciones.sabeEsconder = true; guarda(); ayuda(AYUDA_BOTONES); }
 }
 addEventListener('pointerdown', () => { despierta = apartados(); asoma(); }, true);
